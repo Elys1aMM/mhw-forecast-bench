@@ -1,0 +1,146 @@
+# mhw-forecast-bench
+
+[![CI](https://github.com/Elys1aMM/mhw-forecast-bench/actions/workflows/ci.yml/badge.svg)](https://github.com/Elys1aMM/mhw-forecast-bench/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-1f2937.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-1f2937.svg)](pyproject.toml)
+
+A reproducible multi-lead benchmark for **Marine Heatwave (MHW)** and **Sea Surface Temperature Anomaly (SSTA)** spatiotemporal forecasting on real **NOAA OISST v2.1** satellite observations over the South China Sea (`2002–2024`).
+
+---
+
+## Overview
+
+Marine heatwave forecasting requires evaluating both **continuous SSTA accuracy** (`RMSE`, `MAE`, `ACC`) and **discrete extreme-event skill** (`POD`, `FAR`, `CSI`, `F1`) under the physical **Hobday et al. (2016, 2018)** definition. This repository provides an end-to-end, leak-free benchmark comparing classical oceanography baselines (`Climatology`, `Persistence`) against linear (`DLinear`), recurrent (`GRU`), Transformer (`PatchTST`), and 2D spatiotemporal (`ConvLSTM`) forecasters across lead times of **1 to 14 days**.
+
+---
+
+## Dataset & Experimental Protocol
+
+| Component | Specification |
+| :--- | :--- |
+| **Source** | NOAA OISST v2.1 via CoastWatch ERDDAP (`ncdcOisst21Agg_LonPM180`) |
+| **Region** | South China Sea (`10.125°N–18.125°N`, `111.125°E–119.125°E`) |
+| **Spatial Grid** | `1.0° × 1.0°` (`stride = 4` from `0.25°`), `9 × 9` grid (`80` ocean cells, `1` land cell masked) |
+| **Temporal Coverage** | `2002-01-01` to `2024-12-31` (`8,401` days; `16` missing days [0.19%] linearly interpolated) |
+| **Hobday Baseline** | `2002-01-01` to `2017-12-31` (`±5d` window, 90th percentile, `31d` circular smoothing, `min_duration=5d`, `max_gap=2d`) |
+| **Chronological Splits** | Train: `2002–2017` (`5,801` windows) · Val: `2018–2020` (`1,083` windows) · Test: `2021–2024` (`1,448` windows) |
+| **Forecast Setup** | `lookback = 30` days (`SSTA`, `sin(DOY)`, `cos(DOY)`) → `horizon = 14` days; train SSTA std = `0.7137 °C` |
+
+> **Leakage Prevention**: Both the Hobday climatology/threshold (`T_clim`, `T_90`) and z-score scaling are fitted strictly on `2002–2017` (training split), and sliding-window target dates `[t+1, t+14]` lie strictly within each split boundary.
+
+Using the Hobday et al. (2016, 2018) criteria on regional-mean South China Sea SST, **65** discrete MHW events are cataloged across `2002–2024` (**24** during `2021–2024` test period; see [`results/scs_mhw_catalog_2002_2024.csv`](results/scs_mhw_catalog_2002_2024.csv)). The strongest test-period event occurred from `2023-09-18` to `2023-11-24` (`68` days, Category II `Strong`, peak `+1.62 °C` on `2023-11-04`).
+
+---
+
+## Benchmark Results (Test Period: 2021–2024)
+
+All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAnnealingLR and early stopping on Apple Silicon MPS (`batch_size = 128`, `max_epochs = 30`). Best value per lead time and metric is highlighted in **bold**.
+
+| Lead | Model | Params | RMSE (°C) ↓ | MAE (°C) ↓ | ACC ↑ | POD ↑ | FAR ↓ | CSI ↑ | F1 ↑ |
+| :---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **1d** | Climatology | 0 | 0.8336 | 0.6983 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **1d** | Persistence | 0 | 0.1610 | **0.1112** | 0.9648 | **0.8947** | 0.1048 | **0.8098** | **0.8949** |
+| **1d** | DLinear | 910 | 0.1750 | 0.1293 | 0.9621 | 0.7958 | **0.0606** | 0.7569 | 0.8616 |
+| **1d** | GRU | 43,406 | 0.1632 | 0.1165 | 0.9651 | 0.8313 | 0.0658 | 0.7853 | 0.8798 |
+| **1d** | PatchTST | 76,942 | 0.1621 | 0.1147 | 0.9648 | 0.8476 | 0.0743 | 0.7936 | 0.8849 |
+| **1d** | ConvLSTM | 116,974 | **0.1607** | 0.1144 | **0.9654** | 0.8475 | 0.0713 | 0.7957 | 0.8862 |
+| | | | | | | | | | |
+| **3d** | Climatology | 0 | 0.8337 | 0.6985 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **3d** | Persistence | 0 | **0.3161** | **0.2358** | 0.8642 | **0.7783** | 0.2219 | **0.6369** | **0.7782** |
+| **3d** | DLinear | 910 | 0.3404 | 0.2663 | 0.8506 | 0.5117 | **0.1246** | 0.4770 | 0.6459 |
+| **3d** | GRU | 43,406 | 0.3232 | 0.2496 | 0.8590 | 0.5895 | 0.1397 | 0.5380 | 0.6996 |
+| **3d** | PatchTST | 76,942 | 0.3198 | 0.2448 | 0.8563 | 0.6352 | 0.1561 | 0.5685 | 0.7249 |
+| **3d** | ConvLSTM | 116,974 | 0.3169 | 0.2439 | **0.8644** | 0.5992 | 0.1316 | 0.5493 | 0.7091 |
+| | | | | | | | | | |
+| **7d** | Climatology | 0 | 0.8341 | 0.6990 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **7d** | Persistence | 0 | 0.4831 | 0.3722 | 0.6822 | **0.6422** | 0.3575 | **0.4731** | **0.6423** |
+| **7d** | DLinear | 910 | 0.4838 | 0.3857 | 0.6734 | 0.2155 | **0.2025** | 0.2043 | 0.3393 |
+| **7d** | GRU | 43,406 | 0.4707 | 0.3720 | 0.6735 | 0.3274 | 0.2360 | 0.2973 | 0.4584 |
+| **7d** | PatchTST | 76,942 | 0.4702 | 0.3706 | 0.6731 | 0.3191 | 0.2343 | 0.2907 | 0.4504 |
+| **7d** | ConvLSTM | 116,974 | **0.4569** | **0.3596** | **0.6869** | 0.3253 | 0.2179 | 0.2983 | 0.4595 |
+| | | | | | | | | | |
+| **14d** | Climatology | 0 | 0.8348 | 0.7004 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **14d** | Persistence | 0 | 0.6383 | 0.4995 | 0.4424 | **0.4994** | 0.4978 | **0.3340** | **0.5008** |
+| **14d** | DLinear | 910 | 0.6007 | 0.4837 | 0.4518 | 0.0237 | **0.2954** | 0.0235 | 0.0458 |
+| **14d** | GRU | 43,406 | 0.5777 | 0.4599 | 0.4422 | 0.1243 | 0.3670 | 0.1160 | 0.2078 |
+| **14d** | PatchTST | 76,942 | 0.5754 | 0.4579 | **0.4648** | 0.1268 | 0.3673 | 0.1181 | 0.2113 |
+| **14d** | ConvLSTM | 116,974 | **0.5663** | **0.4508** | 0.4609 | 0.1269 | 0.3806 | 0.1177 | 0.2106 |
+
+### Key Empirical Findings
+
+1. **Spatial context dominates medium-range SSTA accuracy**: `ConvLSTM` achieves the lowest continuous error at 1-day (`0.1607 °C`), 7-day (`0.4569 °C`, `-5.4%` vs `Persistence`), and 14-day (`0.5663 °C`, `-11.3%` vs `Persistence`) leads, outperforming channel-independent temporal models (`GRU`, `PatchTST`, `DLinear`).
+2. **MSE damping vs. extreme-event recall under warming**: Because `2021–2024` exhibits elevated MHW prevalence (`31.8%–32.1%` above the `2002–2017` 90th-percentile threshold), models trained with standard MSE revert toward the training mean at longer leads. This cuts false alarms (`FAR = 0.2179` for `ConvLSTM` vs `0.3575` for `Persistence` at 7d) and lowers RMSE, but dampens tail exceedances (`POD`/`CSI`), illustrating why extreme-event loss weighting or quantile calibration matters for operational MHW warning.
+
+---
+
+## Visualizations
+
+### Multi-Lead Forecast Skill (1–14 Days)
+![Multi-lead skill curves](figures/lead_time_skill.png)
+
+### Test-Period Case Study: Fall 2023 Strong MHW (`68` Days, Peak `+1.62 °C`)
+![2023 Strong MHW case study](figures/mhw_case_study.png)
+
+### Spatial Skill Comparison at 7-Day Lead
+![Spatial RMSE and CSI comparison](figures/spatial_error_map.png)
+
+---
+
+## Quick Start
+
+```bash
+git clone https://github.com/Elys1aMM/mhw-forecast-bench.git
+cd mhw-forecast-bench
+
+# Create environment and install dependencies
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+
+# 1. Run unit tests (synthetic data, no network required)
+pytest -v
+
+# 2. Fetch NOAA OISST v2.1 South China Sea cube (2002-2024)
+python scripts/fetch_oisst.py
+
+# 3. Run full 6-model benchmark and regenerate results + figures
+python scripts/run_benchmark.py
+```
+
+---
+
+## Repository Structure
+
+```text
+mhw-forecast-bench/
+├── .github/workflows/ci.yml        # Automated pytest CI (Python 3.11 & 3.12)
+├── configs/scs_benchmark.yaml      # Region, Hobday parameters, splits, training hyperparameters
+├── figures/                        # Generated publication-grade PNG visualizations
+├── results/
+│   ├── benchmark_metrics.json      # Full per-lead metrics (1..14d), model metadata, data stats
+│   ├── benchmark_summary.csv       # Summary table at leads 1, 3, 7, 14
+│   └── scs_mhw_catalog_2002_2024.csv # Detected South China Sea MHW events (Hobday 2016/2018)
+├── scripts/
+│   ├── fetch_oisst.py              # NOAA OISST v2.1 ERDDAP downloader & validator
+│   └── run_benchmark.py            # End-to-end training, evaluation, and plotting runner
+├── src/mhw_bench/
+│   ├── data.py                     # Chunked NetCDF ingestion & daily reindexing
+│   ├── dataset.py                  # Leak-free chronological sliding-window datasets
+│   ├── hobday.py                   # Hobday et al. (2016, 2018) climatology, threshold, & events
+│   ├── metrics.py                  # RMSE, MAE, ACC, POD, FAR, CSI, F1
+│   ├── models.py                   # Climatology, Persistence, DLinear, GRU, PatchTST, ConvLSTM
+│   ├── plotting.py                 # Matplotlib figure generators
+│   └── train.py                    # Deterministic training & MPS/CUDA/CPU execution
+└── tests/                          # Unit tests for Hobday detection, metrics, models, and splits
+```
+
+---
+
+## References
+
+- **Hobday et al. (2016)**. *A hierarchical approach to defining marine heatwaves*. Progress in Oceanography, 141, 227–238.
+- **Hobday et al. (2018)**. *Categorizing and naming marine heatwaves*. Oceanography, 31(2), 162–173.
+- **Huang et al. (2021)**. *Improvements of the Daily Optimum Interpolation Sea Surface Temperature (DOISST) Version 2.1*. Journal of Climate, 34(8), 2923–2939.
+- **Shi et al. (2015)**. *Convolutional LSTM Network: A Machine Learning Approach for Precipitation Nowcasting*. NeurIPS.
+- **Zeng et al. (2023)**. *Are Transformers Effective for Time Series Forecasting? (DLinear)*. AAAI.
+- **Nie et al. (2023)**. *A Time Series is Worth 64 Words: Long-term Forecasting with Transformers (PatchTST)*. ICLR.

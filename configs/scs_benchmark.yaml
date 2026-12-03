@@ -1,0 +1,40 @@
+region:
+  name: "South China Sea"
+  lat_min: 10.125
+  lat_max: 18.125
+  lon_min: 111.125
+  lon_max: 119.125
+  spatial_stride: 4  # 1.0 deg from 0.25 deg NOAA OISST v2.1 -> 9x9 grid
+
+period:
+  start_date: "2002-01-01"
+  end_date: "2024-12-31"
+
+hobday:
+  clim_start: "2002-01-01"
+  clim_end: "2017-12-31"
+  window_half_width: 5
+  smooth_window: 31
+  percentile: 90.0
+  min_duration: 5
+  max_gap: 2
+
+splits:
+  train_end: "2017-12-31"
+  val_start: "2018-01-01"
+  val_end: "2020-12-31"
+  test_start: "2021-01-01"
+  test_end: "2024-12-31"
+
+forecast:
+  lookback: 30
+  horizon: 14
+  eval_leads: [1, 3, 7, 14]
+
+training:
+  seed: 42
+  batch_size: 128
+  max_epochs: 30
+  patience: 6
+  lr: 1.0e-3
+  weight_decay: 1.0e-4

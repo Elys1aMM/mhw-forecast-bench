@@ -1,0 +1,272 @@
+"""Publication-grade academic Matplotlib figures for MHW forecasting results."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Dict, List
+
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+MODEL_COLORS = {
+    "Climatology": "#64748B",
+    "Persistence": "#94A3B8",
+    "DLinear": "#D97706",
+    "GRU": "#2A9D8F",
+    "PatchTST": "#1B365D",
+    "ConvLSTM": "#C84B31",
+}
+
+MODEL_STYLES = {
+    "Climatology": {"linestyle": ":", "marker": "s", "linewidth": 1.8},
+    "Persistence": {"linestyle": "--", "marker": "o", "linewidth": 1.8},
+    "DLinear": {"linestyle": "-.", "marker": "^", "linewidth": 2.0},
+    "GRU": {"linestyle": "-", "marker": "D", "linewidth": 2.1},
+    "PatchTST": {"linestyle": "-", "marker": "P", "linewidth": 2.3},
+    "ConvLSTM": {"linestyle": "-", "marker": "X", "linewidth": 2.3},
+}
+
+
+def _configure_style() -> None:
+    plt.rcParams.update(
+        {
+            "figure.facecolor": "white",
+            "axes.facecolor": "white",
+            "axes.edgecolor": "#CBD5E1",
+            "axes.linewidth": 0.9,
+            "axes.grid": True,
+            "grid.color": "#E2E8F0",
+            "grid.linestyle": "--",
+            "grid.linewidth": 0.7,
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "font.family": "sans-serif",
+            "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
+            "font.size": 10,
+            "axes.titlesize": 11.5,
+            "axes.titleweight": "bold",
+            "axes.labelsize": 10.5,
+            "legend.frameon": True,
+            "legend.framealpha": 0.92,
+            "legend.edgecolor": "#E2E8F0",
+        }
+    )
+
+
+def plot_lead_time_skill(
+    per_lead_metrics: Dict[str, List[Dict[str, float]]],
+    out_path: str | Path,
+) -> Path:
+    """Plot 2x2 panel of RMSE, ACC, CSI, and F1 across lead times 1..14 days."""
+    _configure_style()
+    fig, axes = plt.subplots(2, 2, figsize=(11.5, 8.2), sharex=True)
+    panels = [
+        ("rmse", "RMSE (°C) — Lower is Better", axes[0, 0]),
+        ("acc", "Anomaly Correlation (ACC) — Higher is Better", axes[0, 1]),
+        ("csi", "Critical Success Index (CSI) — Higher is Better", axes[1, 0]),
+        ("f1", "MHW Event F1 Score — Higher is Better", axes[1, 1]),
+    ]
+
+    for key, title, ax in panels:
+        for model_name, rows in per_lead_metrics.items():
+            leads = [r["lead"] for r in rows]
+            vals = [r[key] for r in rows]
+            style = MODEL_STYLES.get(model_name, {"linestyle": "-", "marker": "o", "linewidth": 2.0})
+            ax.plot(
+                leads,
+                vals,
+                label=model_name,
+                color=MODEL_COLORS.get(model_name, "#1B365D"),
+                markersize=4.8,
+                **style,
+            )
+        ax.set_title(title, pad=8)
+        ax.set_xticks([1, 3, 5, 7, 10, 14])
+        if ax in (axes[1, 0], axes[1, 1]):
+            ax.set_xlabel("Forecast Lead Time (days)")
+        if key in ("acc", "csi", "f1"):
+            ax.set_ylim(0.0, 1.02)
+
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 0.99),
+        ncol=6,
+        fontsize=9.5,
+    )
+    fig.suptitle(
+        "South China Sea Multi-Lead Forecasting Skill (NOAA OISST v2.1 Test: 2021–2024)",
+        fontsize=13,
+        fontweight="bold",
+        y=1.03,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_mhw_case_study(
+    dates: pd.DatetimeIndex,
+    sst_mean: np.ndarray,
+    t_clim_mean: np.ndarray,
+    t_thresh_mean: np.ndarray,
+    event: Dict[str, object],
+    lead7_dates: pd.DatetimeIndex,
+    lead7_obs_ssta: np.ndarray,
+    lead7_preds_ssta: Dict[str, np.ndarray],
+    thresh_anom_mean: np.ndarray,
+    out_path: str | Path,
+) -> Path:
+    """Plot strongest test-period MHW event and 7-day-ahead SSTA forecast tracking."""
+    _configure_style()
+    peak_ts = pd.Timestamp(str(event["peak_date"]))
+    start_ts = pd.Timestamp(str(event["start_date"]))
+    end_ts = pd.Timestamp(str(event["end_date"]))
+    win_start = start_ts - pd.Timedelta(days=30)
+    win_end = end_ts + pd.Timedelta(days=30)
+
+    mask_obs = (dates >= win_start) & (dates <= win_end)
+    d_obs = dates[mask_obs]
+    y_sst = sst_mean[mask_obs]
+    y_clim = t_clim_mean[mask_obs]
+    y_thr = t_thresh_mean[mask_obs]
+
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11.2, 7.6), sharex=True)
+
+    # Top: SST vs Hobday climatology & 90th-percentile threshold
+    ax1.plot(d_obs, y_sst, color="#1E293B", linewidth=2.0, label="Observed Regional SST")
+    ax1.plot(d_obs, y_clim, color="#3B82A6", linewidth=1.6, linestyle="--", label="Hobday Climatology ($T_{\\mathrm{clim}}$)")
+    ax1.plot(d_obs, y_thr, color="#D97706", linewidth=1.6, linestyle="-.", label="90th-Percentile Threshold ($T_{90}$)")
+    ax1.fill_between(
+        d_obs,
+        y_thr,
+        y_sst,
+        where=y_sst > y_thr,
+        color="#C84B31",
+        alpha=0.28,
+        interpolate=True,
+        label="MHW Exceedance",
+    )
+    ax1.axvspan(start_ts, end_ts, color="#FDE68A", alpha=0.25, zorder=0)
+    ax1.set_ylabel("SST (°C)")
+    ax1.set_title(
+        f"Strongest Test-Period MHW Event ({event['start_date']} to {event['end_date']}, "
+        f"{event['duration_days']}d, {event['category']}, Peak +{event['intensity_max']:.2f}°C on {event['peak_date']})",
+        pad=8,
+    )
+    ax1.legend(loc="lower left", ncol=2, fontsize=9)
+
+    # Bottom: 7-day-ahead SSTA forecasts vs observed SSTA
+    mask_f = (lead7_dates >= win_start) & (lead7_dates <= win_end)
+    d_f = lead7_dates[mask_f]
+    obs_anom = lead7_obs_ssta[mask_f]
+    thr_anom = thresh_anom_mean[mask_f]
+
+    ax2.plot(d_f, obs_anom, color="#1E293B", linewidth=2.2, label="Observed SSTA")
+    ax2.plot(d_f, thr_anom, color="#D97706", linewidth=1.3, linestyle=":", label="90th-Pct Anomaly Threshold")
+
+    for name, series in lead7_preds_ssta.items():
+        style = "--" if name == "Persistence" else "-"
+        ax2.plot(
+            d_f,
+            series[mask_f],
+            color=MODEL_COLORS.get(name, "#1B365D"),
+            linestyle=style,
+            linewidth=1.8,
+            label=f"{name} (7d lead)",
+        )
+
+    ax2.axvspan(start_ts, end_ts, color="#FDE68A", alpha=0.25, zorder=0)
+    ax2.axhline(0.0, color="#94A3B8", linewidth=0.8)
+    ax2.set_ylabel("SSTA (°C)")
+    ax2.set_xlabel("Date")
+    ax2.set_title("7-Day-Ahead Regional Mean SSTA Forecasts Around Event Window", pad=8)
+    ax2.legend(loc="upper left", ncol=3, fontsize=8.8)
+
+    ax2.xaxis.set_major_locator(mdates.DayLocator(interval=14))
+    ax2.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m-%d"))
+    fig.autofmt_xdate(rotation=20)
+    fig.tight_layout()
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return out
+
+
+def plot_spatial_error_map(
+    lats: np.ndarray,
+    lons: np.ndarray,
+    ocean_mask: np.ndarray,
+    pers_rmse: np.ndarray,
+    best_rmse: np.ndarray,
+    pers_csi: np.ndarray,
+    best_csi: np.ndarray,
+    best_model_name: str,
+    lead_day: int,
+    out_path: str | Path,
+) -> Path:
+    """Plot 2x2 spatial RMSE & CSI comparison between Persistence and best learned model."""
+    _configure_style()
+    fig, axes = plt.subplots(2, 2, figsize=(10.8, 8.8), sharex=True, sharey=True)
+
+    def _mask_land(grid: np.ndarray) -> np.ma.MaskedArray:
+        return np.ma.masked_where(~ocean_mask, grid)
+
+    rmse_vmax = float(max(np.nanmax(pers_rmse[ocean_mask]), np.nanmax(best_rmse[ocean_mask])))
+    rmse_vmin = float(min(np.nanmin(pers_rmse[ocean_mask]), np.nanmin(best_rmse[ocean_mask])))
+
+    cmap_rmse = plt.cm.YlOrRd.copy()
+    cmap_rmse.set_bad("#E2E8F0")
+    cmap_csi = plt.cm.YlGnBu.copy()
+    cmap_csi.set_bad("#E2E8F0")
+
+    lon_edges = np.linspace(lons[0] - 0.5, lons[-1] + 0.5, len(lons) + 1)
+    lat_edges = np.linspace(lats[0] - 0.5, lats[-1] + 0.5, len(lats) + 1)
+
+    im0 = axes[0, 0].pcolormesh(lon_edges, lat_edges, _mask_land(pers_rmse), cmap=cmap_rmse, vmin=rmse_vmin, vmax=rmse_vmax)
+    axes[0, 0].set_title(f"Persistence — {lead_day}d Lead RMSE (°C)")
+    fig.colorbar(im0, ax=axes[0, 0], fraction=0.046, pad=0.04)
+
+    im1 = axes[0, 1].pcolormesh(lon_edges, lat_edges, _mask_land(best_rmse), cmap=cmap_rmse, vmin=rmse_vmin, vmax=rmse_vmax)
+    axes[0, 1].set_title(f"{best_model_name} — {lead_day}d Lead RMSE (°C)")
+    fig.colorbar(im1, ax=axes[0, 1], fraction=0.046, pad=0.04)
+
+    im2 = axes[1, 0].pcolormesh(lon_edges, lat_edges, _mask_land(pers_csi), cmap=cmap_csi, vmin=0.0, vmax=1.0)
+    axes[1, 0].set_title(f"Persistence — {lead_day}d Lead MHW CSI")
+    fig.colorbar(im2, ax=axes[1, 0], fraction=0.046, pad=0.04)
+
+    im3 = axes[1, 1].pcolormesh(lon_edges, lat_edges, _mask_land(best_csi), cmap=cmap_csi, vmin=0.0, vmax=1.0)
+    axes[1, 1].set_title(f"{best_model_name} — {lead_day}d Lead MHW CSI")
+    fig.colorbar(im3, ax=axes[1, 1], fraction=0.046, pad=0.04)
+
+    for ax in axes[1, :]:
+        ax.set_xlabel("Longitude (°E)")
+    for ax in axes[:, 0]:
+        ax.set_ylabel("Latitude (°N)")
+    for ax in axes.flat:
+        ax.set_aspect("equal")
+        ax.grid(False)
+
+    fig.suptitle(
+        f"Spatial Forecast Skill at {lead_day}-Day Lead (South China Sea, 2021–2024)",
+        fontsize=13,
+        fontweight="bold",
+        y=0.98,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return out
