@@ -9,7 +9,7 @@
   },
   "data_meta": {
     "source": "NOAA OISST v2.1 (CoastWatch ERDDAP ncdcOisst21Agg_LonPM180)",
-    "nc_path": "/Users/mac/.gemini/antigravity/brain/b711c174-8ee6-44d0-8b5f-ba30354b11a9/scratch/mhw-forecast-bench/data/raw/oisst_scs_2002_2024.nc",
+    "nc_path": "data/raw/oisst_scs_2002_2024.nc",
     "start_date": "2002-01-01",
     "end_date": "2024-12-31",
     "total_days": 8401,

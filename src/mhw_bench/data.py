@@ -15,6 +15,24 @@ import xarray as xr
 ERDDAP_BASE = "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ncdcOisst21Agg_LonPM180.nc"
 
 
+def _portable_path(path: str | Path, base_dir: Path | None = None) -> str:
+    """Return a repo-relative POSIX path when inside the repo, else the bare filename."""
+    p = Path(path)
+    if not p.is_absolute():
+        return p.as_posix()
+    resolved = p.resolve()
+    roots: list[Path] = []
+    if base_dir is not None:
+        roots.append(base_dir)
+    roots.extend([Path.cwd(), Path(__file__).resolve().parents[2]])
+    for root in roots:
+        try:
+            return resolved.relative_to(root.resolve()).as_posix()
+        except ValueError:
+            continue
+    return p.name
+
+
 def _build_erddap_url(
     start_date: str,
     end_date: str,
@@ -152,7 +170,7 @@ def download_oisst_scs(
 
     meta = {
         "source": "NOAA OISST v2.1 (CoastWatch ERDDAP ncdcOisst21Agg_LonPM180)",
-        "nc_path": str(out_nc),
+        "nc_path": _portable_path(out_nc),
         "start_date": start_date,
         "end_date": end_date,
         "total_days": int(T),

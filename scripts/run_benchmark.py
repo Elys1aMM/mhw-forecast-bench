@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from mhw_bench.data import load_oisst_cube
+from mhw_bench.data import _portable_path, load_oisst_cube
 from mhw_bench.dataset import build_split_datasets
 from mhw_bench.hobday import compute_climatology_and_threshold, detect_mhw_events
 from mhw_bench.metrics import compute_continuous_metrics, compute_mhw_event_metrics
@@ -108,6 +108,8 @@ def main() -> None:
     dates, lats, lons, sst, ocean_mask = load_oisst_cube(args.data)
     meta_path = args.data.with_suffix(".meta.json")
     data_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    if "nc_path" in data_meta:
+        data_meta["nc_path"] = _portable_path(Path(data_meta["nc_path"]), base_dir=repo_root)
 
     hob_cfg = cfg["hobday"]
     grid_clim = compute_climatology_and_threshold(
