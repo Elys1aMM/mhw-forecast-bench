@@ -10,7 +10,7 @@ A reproducible multi-lead benchmark for **Marine Heatwave (MHW)** and **Sea Surf
 
 ## Overview
 
-Marine heatwave forecasting requires evaluating both **continuous SSTA accuracy** (`RMSE`, `MAE`, `ACC`) and **discrete extreme-event skill** (`POD`, `FAR`, `CSI`, `F1`) under the physical **Hobday et al. (2016, 2018)** definition. This repository provides an end-to-end, leak-free benchmark comparing classical oceanography baselines (`Climatology`, `Persistence`) against linear (`DLinear`), recurrent (`GRU`), Transformer (`PatchTST`), and 2D spatiotemporal (`ConvLSTM`) forecasters across lead times of **1 to 14 days**.
+Marine heatwave forecasting requires evaluating both **continuous SSTA accuracy** (`RMSE`, `MAE`, `ACC`) and **discrete extreme-event skill** (`POD`, `FAR`, `CSI`, `F1`) under the physical **Hobday et al. (2016, 2018)** definition. In the current release, `POD`, `FAR`, `CSI`, and `F1` measure **daily grid-cell 90th-percentile exceedance** (`SSTA > T_90`), while true `≥ 5`-day contiguous Hobday event-level verification is tracked in `#3`. This repository provides an end-to-end, leak-free benchmark comparing classical oceanography baselines (`Climatology`, `Persistence`) against linear (`DLinear`), recurrent (`GRU`), Transformer (`PatchTST`), and 2D spatiotemporal (`ConvLSTM`) forecasters across lead times of **1 to 14 days**.
 
 ---
 
@@ -66,10 +66,18 @@ All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAn
 | **14d** | PatchTST | 76,942 | 0.5754 | 0.4579 | **0.4648** | 0.1268 | 0.3673 | 0.1181 | 0.2113 |
 | **14d** | ConvLSTM | 116,974 | **0.5663** | **0.4508** | 0.4609 | 0.1269 | 0.3806 | 0.1177 | 0.2106 |
 
+### How to Read the Results Table
+
+- **`RMSE` / `MAE` (`°C ↓`)**: How close the predicted SSTA values are to observations on average (`RMSE` penalizes large misses more strongly than `MAE`).
+- **`ACC` (`↑`)**: Anomaly Correlation Coefficient measuring phase alignment between predicted and observed SSTA variations (currently pooled across test days and ocean cells; daily spatial-mean ACC is planned in `#3`).
+- **`POD` (`↑`, recall)**: Of all observed grid-cell hot exceedances (`SSTA > T_90`), what fraction did the forecast correctly warn about?
+- **`FAR` (`↓`)**: Of all forecast exceedance alarms, what fraction turned out to be false alarms?
+- **`CSI` (`↑`) & `F1` (`↑`)**: Composite binary-event scores balancing hits, misses, and false alarms. Note why **lower `RMSE` and lower `FAR` do not guarantee higher `POD`/`CSI`**: MSE-trained models shrink uncertain multi-day forecasts toward the mean, avoiding false alarms (`FAR`) and lowering `RMSE`, while missing more tail threshold crossings (`POD`/`CSI`).
+
 ### Key Empirical Findings
 
-1. **Spatial context dominates medium-range SSTA accuracy**: `ConvLSTM` achieves the lowest continuous error at 1-day (`0.1607 °C`), 7-day (`0.4569 °C`, `-5.4%` vs `Persistence`), and 14-day (`0.5663 °C`, `-11.3%` vs `Persistence`) leads, outperforming channel-independent temporal models (`GRU`, `PatchTST`, `DLinear`).
-2. **MSE damping vs. extreme-event recall under warming**: Because `2021–2024` exhibits elevated MHW prevalence (`31.8%–32.1%` above the `2002–2017` 90th-percentile threshold), models trained with standard MSE revert toward the training mean at longer leads. This cuts false alarms (`FAR = 0.2179` for `ConvLSTM` vs `0.3575` for `Persistence` at 7d) and lowers RMSE, but dampens tail exceedances (`POD`/`CSI`), illustrating why extreme-event loss weighting or quantile calibration matters for operational MHW warning.
+1. **ConvLSTM achieves the lowest 7–14 day RMSE in this experimental setting**: `ConvLSTM` records the lowest continuous error at 1-day (`0.1607 °C`), 7-day (`0.4569 °C`, `-5.4%` vs `Persistence`), and 14-day (`0.5663 °C`, `-11.3%` vs `Persistence`) leads, outperforming channel-independent temporal models (`GRU`, `PatchTST`, `DLinear`), while `Persistence` remains slightly lower in RMSE/MAE at the 3-day lead (`0.3161 °C` vs `0.3169 °C`).
+2. **MSE damping vs. extreme-event recall under warming**: Because `2021–2024` exhibits elevated MHW exceedance prevalence (`31.8%–32.1%` above the `2002–2017` 90th-percentile threshold), models trained with standard MSE revert toward the training mean at longer leads. This cuts false alarms (`FAR = 0.2179` for `ConvLSTM` vs `0.3575` for `Persistence` at 7d) and lowers RMSE, but dampens tail exceedances (`POD`/`CSI`), illustrating why extreme-event loss weighting or quantile calibration matters for operational MHW warning.
 
 ---
 
@@ -83,6 +91,17 @@ All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAn
 
 ### Spatial Skill Comparison at 7-Day Lead
 ![Spatial RMSE and CSI comparison](figures/spatial_error_map.png)
+
+---
+
+## Limitations
+
+- **Coarse, small spatial domain**: The benchmark uses a `9 × 9` grid (`80` ocean cells) subsampled to `1.0°` resolution within the South China Sea (`10.125°N–18.125°N`, `111.125°E–119.125°E`); findings should not be generalized to native `0.25°` resolution or other ocean basins without re-evaluation.
+- **Single random seed**: All neural models are currently evaluated with a single seed (`seed = 42`) without uncertainty bounds; narrow differences (e.g., `< 0.003 °C` at 1d–3d leads) may fall within run-to-run variance (5-seed `mean ± std` and block bootstrap 95% CIs are tracked in `#5`).
+- **Minimal classical baselines**: Only `Climatology` and raw `Persistence` are included so far; `Damped Persistence` and grid-wise `AR(1)` baselines are planned in `#4`.
+- **Daily exceedance vs. multi-day MHW events**: Current `POD`/`FAR`/`CSI`/`F1` evaluate single-day grid-cell threshold exceedances rather than contiguous `≥ 5`-day Hobday events, and `ACC` is pooled across time and space rather than averaged daily (tracked in `#3`).
+- **Unweighted MSE loss under warming**: Elevated `2021–2024` exceedance prevalence (`~32%`) amplifies MSE mean-reversion; threshold-weighted loss ablation on `ConvLSTM` is tracked in `#6`.
+- **Univariate SST-only inputs**: Atmospheric/oceanic physical drivers (wind stress, surface heat flux, sea surface height) and probabilistic verification (`CRPS`, `Brier Score`) are deferred to future work.
 
 ---
 
@@ -115,7 +134,7 @@ python scripts/run_benchmark.py
 mhw-forecast-bench/
 ├── .github/workflows/ci.yml        # Automated pytest CI (Python 3.11 & 3.12)
 ├── configs/scs_benchmark.yaml      # Region, Hobday parameters, splits, training hyperparameters
-├── figures/                        # Generated publication-grade PNG visualizations
+├── figures/                        # Generated benchmark PNG visualizations
 ├── results/
 │   ├── benchmark_metrics.json      # Full per-lead metrics (1..14d), model metadata, data stats
 │   ├── benchmark_summary.csv       # Summary table at leads 1, 3, 7, 14
@@ -131,7 +150,7 @@ mhw-forecast-bench/
 │   ├── models.py                   # Climatology, Persistence, DLinear, GRU, PatchTST, ConvLSTM
 │   ├── plotting.py                 # Matplotlib figure generators
 │   └── train.py                    # Deterministic training & MPS/CUDA/CPU execution
-└── tests/                          # Unit tests for Hobday detection, metrics, models, and splits
+└── tests/                          # Unit tests for Hobday detection, metrics, models, splits, and path hygiene
 ```
 
 ---
