@@ -14,7 +14,11 @@ import yaml
 from mhw_bench.data import _portable_path, load_oisst_cube
 from mhw_bench.dataset import build_split_datasets
 from mhw_bench.hobday import compute_climatology_and_threshold, detect_mhw_events
-from mhw_bench.metrics import compute_continuous_metrics, compute_mhw_event_metrics
+from mhw_bench.metrics import (
+    compute_continuous_metrics,
+    compute_exceedance_metrics,
+    compute_hobday_event_metrics,
+)
 from mhw_bench.models import build_model, count_parameters
 from mhw_bench.plotting import (
     plot_lead_time_skill,
@@ -39,6 +43,8 @@ def _evaluate_predictions(
     y_raw: np.ndarray,
     y_thresh: np.ndarray,
     ocean_mask: np.ndarray,
+    min_duration: int = 5,
+    max_gap: int = 2,
 ) -> List[Dict[str, float]]:
     """Evaluate predictions `(N, H_out, H, W)` at every lead time `1..H_out`."""
     horizon = preds.shape[1]
@@ -48,9 +54,12 @@ def _evaluate_predictions(
         y_t = y_raw[:, idx]
         y_p = preds[:, idx]
         thr = y_thresh[:, idx]
-        cont = compute_continuous_metrics(y_t, y_p, mask=ocean_mask)
-        ev = compute_mhw_event_metrics(y_t, y_p, thr, mask=ocean_mask)
-        rows.append({"lead": lead, **cont, **ev})
+        cont = compute_continuous_metrics(y_t, y_p, mask=ocean_mask, time_axis=0)
+        exc = compute_exceedance_metrics(y_t, y_p, thr, mask=ocean_mask)
+        ev = compute_hobday_event_metrics(
+            y_t, y_p, thr, mask=ocean_mask, min_duration=min_duration, max_gap=max_gap
+        )
+        rows.append({"lead": lead, **cont, **exc, **ev})
     return rows
 
 
@@ -61,7 +70,7 @@ def _spatial_skill_at_lead(
     ocean_mask: np.ndarray,
     lead_idx: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Compute per-cell `(H, W)` RMSE and CSI at `lead_idx` (0-based)."""
+    """Compute per-cell `(H, W)` RMSE and exceedance CSI at `lead_idx` (0-based)."""
     _, _, h, w = preds.shape
     rmse_map = np.full((h, w), np.nan, dtype=np.float32)
     csi_map = np.full((h, w), np.nan, dtype=np.float32)
@@ -73,7 +82,7 @@ def _spatial_skill_at_lead(
             yp = preds[:, lead_idx, r, c]
             th = y_thresh[:, lead_idx, r, c]
             rmse_map[r, c] = compute_continuous_metrics(yt, yp)["rmse"]
-            csi_map[r, c] = compute_mhw_event_metrics(yt, yp, th)["csi"]
+            csi_map[r, c] = compute_exceedance_metrics(yt, yp, th)["exceedance_csi"]
     return rmse_map, csi_map
 
 
@@ -223,7 +232,14 @@ def main() -> None:
         y_raw_test = y_raw
         y_thresh_test = y_thresh
         test_preds_by_model[display_name] = preds
-        per_lead_metrics[display_name] = _evaluate_predictions(preds, y_raw, y_thresh, ocean_mask)
+        per_lead_metrics[display_name] = _evaluate_predictions(
+            preds,
+            y_raw,
+            y_thresh,
+            ocean_mask,
+            min_duration=int(hob_cfg["min_duration"]),
+            max_gap=int(hob_cfg["max_gap"]),
+        )
 
     eval_leads = [int(x) for x in fc_cfg["eval_leads"]]
     summary_rows = []

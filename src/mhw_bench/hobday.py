@@ -152,6 +152,67 @@ def compute_climatology_and_threshold(
     }
 
 
+def _extract_hobday_runs(
+    exceed_1d: np.ndarray,
+    min_duration: int = 5,
+    max_gap: int = 2,
+) -> List[Tuple[int, int]]:
+    """Identify merged `(start, end)` event index spans on a 1D boolean exceedance mask."""
+    exceed = np.asarray(exceed_1d, dtype=bool)
+    if exceed.ndim != 1:
+        raise ValueError("_extract_hobday_runs expects a 1D boolean array.")
+    n = len(exceed)
+    raw_runs: List[Tuple[int, int]] = []
+    i = 0
+    while i < n:
+        if exceed[i]:
+            start = i
+            while i + 1 < n and exceed[i + 1]:
+                i += 1
+            raw_runs.append((start, i))
+        i += 1
+
+    # Per Hobday et al. (2016), initial runs must reach min_duration before gap merging.
+    valid_runs = [(s, e) for (s, e) in raw_runs if (e - s + 1) >= min_duration]
+
+    merged_runs: List[Tuple[int, int]] = []
+    for s, e in valid_runs:
+        if merged_runs and (s - merged_runs[-1][1] - 1) <= max_gap:
+            prev_s, _ = merged_runs[-1]
+            merged_runs[-1] = (prev_s, e)
+        else:
+            merged_runs.append((s, e))
+    return merged_runs
+
+
+def compute_hobday_event_mask(
+    exceedance: np.ndarray,
+    min_duration: int = 5,
+    max_gap: int = 2,
+) -> np.ndarray:
+    """Mark days belonging to >= `min_duration` Hobday events (with <= `max_gap` merging).
+
+    Accepts 1D `(T,)` or N-D `(T, ...)` boolean arrays with daily time along axis 0.
+    """
+    exc = np.asarray(exceedance, dtype=bool)
+    if exc.ndim == 0:
+        raise ValueError("compute_hobday_event_mask expects at least a 1D array.")
+    if exc.ndim == 1:
+        mask = np.zeros(exc.shape[0], dtype=bool)
+        for s, e in _extract_hobday_runs(exc, min_duration=min_duration, max_gap=max_gap):
+            mask[s : e + 1] = True
+        return mask
+
+    flat = exc.reshape(exc.shape[0], -1)
+    out = np.zeros_like(flat, dtype=bool)
+    for col in range(flat.shape[1]):
+        if not np.any(flat[:, col]):
+            continue
+        for s, e in _extract_hobday_runs(flat[:, col], min_duration=min_duration, max_gap=max_gap):
+            out[s : e + 1, col] = True
+    return out.reshape(exc.shape)
+
+
 def detect_mhw_events(
     dates: pd.DatetimeIndex | np.ndarray,
     sst: np.ndarray,
@@ -173,30 +234,7 @@ def detect_mhw_events(
 
     exceed = np.isfinite(sst_1d) & np.isfinite(thresh_1d) & (sst_1d > thresh_1d)
     n = len(exceed)
-
-    # Step 1: Identify raw contiguous runs of threshold exceedance
-    raw_runs: List[Tuple[int, int]] = []
-    i = 0
-    while i < n:
-        if exceed[i]:
-            start = i
-            while i + 1 < n and exceed[i + 1]:
-                i += 1
-            raw_runs.append((start, i))
-        i += 1
-
-    # Step 2: Filter raw runs >= min_duration first?
-    # Per Hobday et al. (2016), initial runs must reach min_duration before gap merging.
-    valid_runs = [(s, e) for (s, e) in raw_runs if (e - s + 1) >= min_duration]
-
-    # Step 3: Merge consecutive valid events separated by <= max_gap days
-    merged_runs: List[Tuple[int, int]] = []
-    for s, e in valid_runs:
-        if merged_runs and (s - merged_runs[-1][1] - 1) <= max_gap:
-            prev_s, _ = merged_runs[-1]
-            merged_runs[-1] = (prev_s, e)
-        else:
-            merged_runs.append((s, e))
+    merged_runs = _extract_hobday_runs(exceed, min_duration=min_duration, max_gap=max_gap)
 
     event_mask = np.zeros(n, dtype=bool)
     events: List[MHWEvent] = []

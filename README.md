@@ -10,7 +10,7 @@ A reproducible multi-lead benchmark for **Marine Heatwave (MHW)** and **Sea Surf
 
 ## Overview
 
-Marine heatwave forecasting requires evaluating both **continuous SSTA accuracy** (`RMSE`, `MAE`, `ACC`) and **discrete extreme-event skill** (`POD`, `FAR`, `CSI`, `F1`) under the physical **Hobday et al. (2016, 2018)** definition. In the current release, `POD`, `FAR`, `CSI`, and `F1` measure **daily grid-cell 90th-percentile exceedance** (`SSTA > T_90`), while true `≥ 5`-day contiguous Hobday event-level verification is tracked in `#3`. This repository provides an end-to-end, leak-free benchmark comparing classical oceanography baselines (`Climatology`, `Persistence`) against linear (`DLinear`), recurrent (`GRU`), Transformer (`PatchTST`), and 2D spatiotemporal (`ConvLSTM`) forecasters across lead times of **1 to 14 days**.
+Marine heatwave forecasting requires evaluating both **continuous SSTA accuracy** (`RMSE`, `MAE`, daily spatial `ACC`) and **discrete extreme-event skill** under the physical **Hobday et al. (2016, 2018)** definition—explicitly distinguishing **single-day threshold exceedance** (`Exc. POD/FAR/CSI`, `SSTA > T_90`) from **true contiguous `≥ 5`-day Hobday events** (`Event POD/CSI`, with `max_gap ≤ 2` days). This repository provides an end-to-end, leak-free benchmark comparing classical oceanography baselines (`Climatology`, `Persistence`) against linear (`DLinear`), recurrent (`GRU`), Transformer (`PatchTST`), and 2D spatiotemporal (`ConvLSTM`) forecasters across lead times of **1 to 14 days**.
 
 ---
 
@@ -36,48 +36,47 @@ Using the Hobday et al. (2016, 2018) criteria on regional-mean South China Sea S
 
 All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAnnealingLR and early stopping on Apple Silicon MPS (`batch_size = 128`, `max_epochs = 30`). Best value per lead time and metric is highlighted in **bold**.
 
-| Lead | Model | Params | RMSE (°C) ↓ | MAE (°C) ↓ | ACC ↑ | POD ↑ | FAR ↓ | CSI ↑ | F1 ↑ |
-| :---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **1d** | Climatology | 0 | 0.8336 | 0.6983 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
-| **1d** | Persistence | 0 | 0.1610 | **0.1112** | 0.9648 | **0.8947** | 0.1048 | **0.8098** | **0.8949** |
-| **1d** | DLinear | 910 | 0.1750 | 0.1293 | 0.9621 | 0.7958 | **0.0606** | 0.7569 | 0.8616 |
-| **1d** | GRU | 43,406 | 0.1632 | 0.1165 | 0.9651 | 0.8313 | 0.0658 | 0.7853 | 0.8798 |
-| **1d** | PatchTST | 76,942 | 0.1621 | 0.1147 | 0.9648 | 0.8476 | 0.0743 | 0.7936 | 0.8849 |
-| **1d** | ConvLSTM | 116,974 | **0.1607** | 0.1144 | **0.9654** | 0.8475 | 0.0713 | 0.7957 | 0.8862 |
-| | | | | | | | | | |
-| **3d** | Climatology | 0 | 0.8337 | 0.6985 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
-| **3d** | Persistence | 0 | **0.3161** | **0.2358** | 0.8642 | **0.7783** | 0.2219 | **0.6369** | **0.7782** |
-| **3d** | DLinear | 910 | 0.3404 | 0.2663 | 0.8506 | 0.5117 | **0.1246** | 0.4770 | 0.6459 |
-| **3d** | GRU | 43,406 | 0.3232 | 0.2496 | 0.8590 | 0.5895 | 0.1397 | 0.5380 | 0.6996 |
-| **3d** | PatchTST | 76,942 | 0.3198 | 0.2448 | 0.8563 | 0.6352 | 0.1561 | 0.5685 | 0.7249 |
-| **3d** | ConvLSTM | 116,974 | 0.3169 | 0.2439 | **0.8644** | 0.5992 | 0.1316 | 0.5493 | 0.7091 |
-| | | | | | | | | | |
-| **7d** | Climatology | 0 | 0.8341 | 0.6990 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
-| **7d** | Persistence | 0 | 0.4831 | 0.3722 | 0.6822 | **0.6422** | 0.3575 | **0.4731** | **0.6423** |
-| **7d** | DLinear | 910 | 0.4838 | 0.3857 | 0.6734 | 0.2155 | **0.2025** | 0.2043 | 0.3393 |
-| **7d** | GRU | 43,406 | 0.4707 | 0.3720 | 0.6735 | 0.3274 | 0.2360 | 0.2973 | 0.4584 |
-| **7d** | PatchTST | 76,942 | 0.4702 | 0.3706 | 0.6731 | 0.3191 | 0.2343 | 0.2907 | 0.4504 |
-| **7d** | ConvLSTM | 116,974 | **0.4569** | **0.3596** | **0.6869** | 0.3253 | 0.2179 | 0.2983 | 0.4595 |
-| | | | | | | | | | |
-| **14d** | Climatology | 0 | 0.8348 | 0.7004 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
-| **14d** | Persistence | 0 | 0.6383 | 0.4995 | 0.4424 | **0.4994** | 0.4978 | **0.3340** | **0.5008** |
-| **14d** | DLinear | 910 | 0.6007 | 0.4837 | 0.4518 | 0.0237 | **0.2954** | 0.0235 | 0.0458 |
-| **14d** | GRU | 43,406 | 0.5777 | 0.4599 | 0.4422 | 0.1243 | 0.3670 | 0.1160 | 0.2078 |
-| **14d** | PatchTST | 76,942 | 0.5754 | 0.4579 | **0.4648** | 0.1268 | 0.3673 | 0.1181 | 0.2113 |
-| **14d** | ConvLSTM | 116,974 | **0.5663** | **0.4508** | 0.4609 | 0.1269 | 0.3806 | 0.1177 | 0.2106 |
+| Lead | Model | Params | RMSE (°C) ↓ | MAE (°C) ↓ | ACC ↑ | Exc. POD ↑ | Exc. FAR ↓ | Exc. CSI ↑ | Event POD ↑ | Event CSI ↑ |
+| :---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **1d** | Climatology | 0 | 0.8336 | 0.6983 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **1d** | Persistence | 0 | 0.1610 | **0.1112** | 0.9340 | **0.8947** | 0.1048 | **0.8098** | **0.9444** | **0.8940** |
+| **1d** | DLinear | 910 | 0.2055 | 0.1601 | 0.9304 | 0.7431 | 0.0794 | 0.6983 | 0.7470 | 0.7131 |
+| **1d** | GRU | 43,406 | 0.1632 | 0.1165 | **0.9347** | 0.8313 | **0.0658** | 0.7853 | 0.8524 | 0.8279 |
+| **1d** | PatchTST | 76,942 | 0.1621 | 0.1147 | **0.9347** | 0.8476 | 0.0743 | 0.7936 | 0.8715 | 0.8408 |
+| **1d** | ConvLSTM | 116,974 | **0.1607** | 0.1144 | 0.9339 | 0.8475 | 0.0713 | 0.7957 | 0.8812 | 0.8515 |
+| | | | | | | | | | | |
+| **3d** | Climatology | 0 | 0.8337 | 0.6985 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **3d** | Persistence | 0 | **0.3161** | **0.2358** | **0.7909** | **0.7783** | 0.2219 | **0.6369** | **0.8406** | **0.7232** |
+| **3d** | DLinear | 910 | 0.3395 | 0.2641 | 0.7826 | 0.5317 | 0.1402 | 0.4893 | 0.5529 | 0.5162 |
+| **3d** | GRU | 43,406 | 0.3232 | 0.2496 | 0.7884 | 0.5895 | 0.1397 | 0.5380 | 0.6019 | 0.5652 |
+| **3d** | PatchTST | 76,942 | 0.3198 | 0.2448 | 0.7853 | 0.6352 | 0.1561 | 0.5685 | 0.6606 | 0.6088 |
+| **3d** | ConvLSTM | 116,974 | 0.3169 | 0.2439 | 0.7813 | 0.5992 | **0.1316** | 0.5493 | 0.6185 | 0.5823 |
+| | | | | | | | | | | |
+| **7d** | Climatology | 0 | 0.8341 | 0.6990 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **7d** | Persistence | 0 | 0.4831 | 0.3722 | **0.6049** | **0.6422** | 0.3575 | **0.4731** | **0.6682** | **0.4991** |
+| **7d** | DLinear | 910 | 0.4847 | 0.3870 | 0.5946 | 0.2105 | **0.2074** | 0.1995 | 0.2083 | 0.1987 |
+| **7d** | GRU | 43,406 | 0.4707 | 0.3720 | 0.6000 | 0.3274 | 0.2360 | 0.2973 | 0.3210 | 0.2960 |
+| **7d** | PatchTST | 76,942 | 0.4702 | 0.3706 | 0.5939 | 0.3191 | 0.2343 | 0.2907 | 0.3115 | 0.2873 |
+| **7d** | ConvLSTM | 116,974 | **0.4569** | **0.3596** | 0.5769 | 0.3253 | 0.2179 | 0.2983 | 0.3101 | 0.2883 |
+| | | | | | | | | | | |
+| **14d** | Climatology | 0 | 0.8348 | 0.7004 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| **14d** | Persistence | 0 | 0.6383 | 0.4995 | **0.4054** | **0.4994** | 0.4978 | **0.3340** | **0.4985** | **0.3314** |
+| **14d** | DLinear | 910 | 0.6016 | 0.4845 | 0.3858 | 0.0227 | **0.2993** | 0.0225 | 0.0189 | 0.0188 |
+| **14d** | GRU | 43,406 | 0.5777 | 0.4599 | 0.3943 | 0.1243 | 0.3670 | 0.1160 | 0.1193 | 0.1121 |
+| **14d** | PatchTST | 76,942 | 0.5754 | 0.4579 | 0.3899 | 0.1268 | 0.3673 | 0.1181 | 0.1209 | 0.1137 |
+| **14d** | ConvLSTM | 116,974 | **0.5663** | **0.4508** | 0.3529 | 0.1269 | 0.3806 | 0.1177 | 0.1160 | 0.1086 |
 
 ### How to Read the Results Table
 
 - **`RMSE` / `MAE` (`°C ↓`)**: How close the predicted SSTA values are to observations on average (`RMSE` penalizes large misses more strongly than `MAE`).
-- **`ACC` (`↑`)**: Anomaly Correlation Coefficient measuring phase alignment between predicted and observed SSTA variations (currently pooled across test days and ocean cells; daily spatial-mean ACC is planned in `#3`).
-- **`POD` (`↑`, recall)**: Of all observed grid-cell hot exceedances (`SSTA > T_90`), what fraction did the forecast correctly warn about?
-- **`FAR` (`↓`)**: Of all forecast exceedance alarms, what fraction turned out to be false alarms?
-- **`CSI` (`↑`) & `F1` (`↑`)**: Composite binary-event scores balancing hits, misses, and false alarms. Note why **lower `RMSE` and lower `FAR` do not guarantee higher `POD`/`CSI`**: MSE-trained models shrink uncertain multi-day forecasts toward the mean, avoiding false alarms (`FAR`) and lowering `RMSE`, while missing more tail threshold crossings (`POD`/`CSI`).
+- **`ACC` (`↑`)**: Daily spatial-mean centered Anomaly Correlation Coefficient averaged across all test dates (measuring spatial pattern phase alignment; pooled space-time `acc_pooled` is also archived in [`results/benchmark_metrics.json`](results/benchmark_metrics.json)).
+- **`Exc. POD` / `Exc. FAR` / `Exc. CSI`**: Single-day grid-cell exceedance verification (`SSTA > T_90`) — fraction of observed exceedance days hit (`POD`, recall), fraction of alarms that were false (`FAR`), and composite threat score (`CSI`).
+- **`Event POD` / `Event CSI`**: True **Hobday et al. (2016) `≥ 5`-day event verification** (with `≤ 2`-day gap merging applied independently to observed and forecast exceedance sequences at each grid cell). Note why **lower `RMSE` and lower `FAR` do not guarantee higher `POD`/`CSI`**: MSE-trained models shrink uncertain multi-day forecasts toward the mean, avoiding false alarms (`FAR`) and lowering `RMSE`, while missing more tail threshold crossings and breaking `≥ 5`-day contiguous runs (`Event POD`/`Event CSI`).
 
 ### Key Empirical Findings
 
-1. **ConvLSTM achieves the lowest 7–14 day RMSE in this experimental setting**: `ConvLSTM` records the lowest continuous error at 1-day (`0.1607 °C`), 7-day (`0.4569 °C`, `-5.4%` vs `Persistence`), and 14-day (`0.5663 °C`, `-11.3%` vs `Persistence`) leads, outperforming channel-independent temporal models (`GRU`, `PatchTST`, `DLinear`), while `Persistence` remains slightly lower in RMSE/MAE at the 3-day lead (`0.3161 °C` vs `0.3169 °C`).
-2. **MSE damping vs. extreme-event recall under warming**: Because `2021–2024` exhibits elevated MHW exceedance prevalence (`31.8%–32.1%` above the `2002–2017` 90th-percentile threshold), models trained with standard MSE revert toward the training mean at longer leads. This cuts false alarms (`FAR = 0.2179` for `ConvLSTM` vs `0.3575` for `Persistence` at 7d) and lowers RMSE, but dampens tail exceedances (`POD`/`CSI`), illustrating why extreme-event loss weighting or quantile calibration matters for operational MHW warning.
+1. **ConvLSTM achieves the lowest 7–14 day RMSE, while Persistence retains higher daily spatial ACC**: `ConvLSTM` records the lowest continuous error at 1-day (`0.1607 °C`), 7-day (`0.4569 °C`, `-5.4%` vs `Persistence`), and 14-day (`0.5663 °C`, `-11.3%` vs `Persistence`) leads, whereas `Persistence` stays slightly lower at 3d (`0.3161 °C` vs `0.3169 °C`). Under daily spatial-mean `ACC` (which removes basin-wide temporal drift), `Persistence` retains the highest spatial pattern correlation at 3–14 days (`0.7909`, `0.6049`, `0.4054`), while `ConvLSTM`'s 2D smoothing lowers spatial `ACC` (`0.5769` at 7d, `0.3529` at 14d).
+2. **Daily exceedance vs. `≥ 5`-day Hobday events under MSE damping**: Filtering out isolated `< 5`-day hot spikes lowers test prevalence from `31.8%–32.1%` (daily exceedance) to `28.6%–28.8%` (Hobday events). At short leads (`1d–3d`), event verification improves skill across models (e.g., `Persistence` 1d `CSI` rises from `0.8098` to `0.8940`, `ConvLSTM` from `0.7957` to `0.8515`); at `7d–14d`, MSE damping cuts false alarms (`Exc. FAR = 0.2179` vs `0.3575` at 7d) but fractures continuous `≥ 5`-day runs (`ConvLSTM` 7d `Event CSI = 0.2883` vs `Persistence` `0.4991`), highlighting the need for extreme-event loss weighting or quantile calibration.
 
 ---
 
@@ -99,8 +98,7 @@ All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAn
 - **Coarse, small spatial domain**: The benchmark uses a `9 × 9` grid (`80` ocean cells) subsampled to `1.0°` resolution within the South China Sea (`10.125°N–18.125°N`, `111.125°E–119.125°E`); findings should not be generalized to native `0.25°` resolution or other ocean basins without re-evaluation.
 - **Single random seed**: All neural models are currently evaluated with a single seed (`seed = 42`) without uncertainty bounds; narrow differences (e.g., `< 0.003 °C` at 1d–3d leads) may fall within run-to-run variance (5-seed `mean ± std` and block bootstrap 95% CIs are tracked in `#5`).
 - **Minimal classical baselines**: Only `Climatology` and raw `Persistence` are included so far; `Damped Persistence` and grid-wise `AR(1)` baselines are planned in `#4`.
-- **Daily exceedance vs. multi-day MHW events**: Current `POD`/`FAR`/`CSI`/`F1` evaluate single-day grid-cell threshold exceedances rather than contiguous `≥ 5`-day Hobday events, and `ACC` is pooled across time and space rather than averaged daily (tracked in `#3`).
-- **Unweighted MSE loss under warming**: Elevated `2021–2024` exceedance prevalence (`~32%`) amplifies MSE mean-reversion; threshold-weighted loss ablation on `ConvLSTM` is tracked in `#6`.
+- **Unweighted MSE loss under warming**: Elevated `2021–2024` exceedance prevalence (`~32%`, or `~28.6%–28.8%` as `≥ 5`-day Hobday events) amplifies MSE mean-reversion; threshold-weighted loss ablation on `ConvLSTM` is tracked in `#6`.
 - **Univariate SST-only inputs**: Atmospheric/oceanic physical drivers (wind stress, surface heat flux, sea surface height) and probabilistic verification (`CRPS`, `Brier Score`) are deferred to future work.
 
 ---
@@ -146,7 +144,7 @@ mhw-forecast-bench/
 │   ├── data.py                     # Chunked NetCDF ingestion & daily reindexing
 │   ├── dataset.py                  # Leak-free chronological sliding-window datasets
 │   ├── hobday.py                   # Hobday et al. (2016, 2018) climatology, threshold, & events
-│   ├── metrics.py                  # RMSE, MAE, ACC, POD, FAR, CSI, F1
+│   ├── metrics.py                  # RMSE, MAE, daily spatial ACC, exceedance & Hobday >=5d event metrics
 │   ├── models.py                   # Climatology, Persistence, DLinear, GRU, PatchTST, ConvLSTM
 │   ├── plotting.py                 # Matplotlib figure generators
 │   └── train.py                    # Deterministic training & MPS/CUDA/CPU execution

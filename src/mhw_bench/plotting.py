@@ -1,4 +1,4 @@
-"""Publication-grade academic Matplotlib figures for MHW forecasting results."""
+"""Academic Matplotlib figures for MHW forecasting results."""
 
 from __future__ import annotations
 
@@ -64,9 +64,9 @@ def plot_lead_time_skill(
     fig, axes = plt.subplots(2, 2, figsize=(11.5, 8.2), sharex=True)
     panels = [
         ("rmse", "RMSE (°C) — Lower is Better", axes[0, 0]),
-        ("acc", "Anomaly Correlation (ACC) — Higher is Better", axes[0, 1]),
-        ("csi", "Critical Success Index (CSI) — Higher is Better", axes[1, 0]),
-        ("f1", "MHW Event F1 Score — Higher is Better", axes[1, 1]),
+        ("acc", "Daily Spatial ACC — Higher is Better", axes[0, 1]),
+        ("exceedance_csi", "Daily Exceedance CSI (SSTA > T90) — Higher is Better", axes[1, 0]),
+        ("event_csi", "Hobday Event CSI (≥5d MHW) — Higher is Better", axes[1, 1]),
     ]
 
     for key, title, ax in panels:
@@ -86,7 +86,7 @@ def plot_lead_time_skill(
         ax.set_xticks([1, 3, 5, 7, 10, 14])
         if ax in (axes[1, 0], axes[1, 1]):
             ax.set_xlabel("Forecast Lead Time (days)")
-        if key in ("acc", "csi", "f1"):
+        if key in ("acc", "exceedance_csi", "event_csi"):
             ax.set_ylim(0.0, 1.02)
 
     handles, labels = axes[0, 0].get_legend_handles_labels()
@@ -242,11 +242,11 @@ def plot_spatial_error_map(
     fig.colorbar(im1, ax=axes[0, 1], fraction=0.046, pad=0.04)
 
     im2 = axes[1, 0].pcolormesh(lon_edges, lat_edges, _mask_land(pers_csi), cmap=cmap_csi, vmin=0.0, vmax=1.0)
-    axes[1, 0].set_title(f"Persistence — {lead_day}d Lead MHW CSI")
+    axes[1, 0].set_title(f"Persistence — {lead_day}d Lead Exceedance CSI")
     fig.colorbar(im2, ax=axes[1, 0], fraction=0.046, pad=0.04)
 
     im3 = axes[1, 1].pcolormesh(lon_edges, lat_edges, _mask_land(best_csi), cmap=cmap_csi, vmin=0.0, vmax=1.0)
-    axes[1, 1].set_title(f"{best_model_name} — {lead_day}d Lead MHW CSI")
+    axes[1, 1].set_title(f"{best_model_name} — {lead_day}d Lead Exceedance CSI")
     fig.colorbar(im3, ax=axes[1, 1], fraction=0.046, pad=0.04)
 
     for ax in axes[1, :]:
