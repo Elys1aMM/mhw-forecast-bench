@@ -13,6 +13,8 @@ import pandas as pd
 MODEL_COLORS = {
     "Climatology": "#64748B",
     "Persistence": "#94A3B8",
+    "DampedPersistence": "#0891B2",
+    "AR(1)": "#7C3AED",
     "DLinear": "#D97706",
     "GRU": "#2A9D8F",
     "PatchTST": "#1B365D",
@@ -22,6 +24,8 @@ MODEL_COLORS = {
 MODEL_STYLES = {
     "Climatology": {"linestyle": ":", "marker": "s", "linewidth": 1.8},
     "Persistence": {"linestyle": "--", "marker": "o", "linewidth": 1.8},
+    "DampedPersistence": {"linestyle": "--", "marker": "v", "linewidth": 1.9},
+    "AR(1)": {"linestyle": "-.", "marker": "d", "linewidth": 1.9},
     "DLinear": {"linestyle": "-.", "marker": "^", "linewidth": 2.0},
     "GRU": {"linestyle": "-", "marker": "D", "linewidth": 2.1},
     "PatchTST": {"linestyle": "-", "marker": "P", "linewidth": 2.3},
@@ -94,17 +98,17 @@ def plot_lead_time_skill(
         handles,
         labels,
         loc="upper center",
-        bbox_to_anchor=(0.5, 0.99),
-        ncol=6,
+        bbox_to_anchor=(0.5, 0.995),
+        ncol=4,
         fontsize=9.5,
     )
     fig.suptitle(
         "South China Sea Multi-Lead Forecasting Skill (NOAA OISST v2.1 Test: 2021–2024)",
         fontsize=13,
         fontweight="bold",
-        y=1.03,
+        y=1.04,
     )
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.tight_layout(rect=[0, 0, 1, 0.90])
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -65,6 +65,120 @@ class PersistenceBaseline(_BaseMHWModel):
         return pred * self.ocean_mask.unsqueeze(0).unsqueeze(0).to(pred.dtype)
 
 
+class DampedPersistenceBaseline(_BaseMHWModel):
+    """Exponentially damped anomaly persistence fitted from training lag-1 autocorrelation."""
+
+    is_parametric = False
+
+    def __init__(
+        self,
+        lookback: int,
+        horizon: int,
+        ocean_mask: np.ndarray,
+        default_alpha: float = 0.92,
+    ) -> None:
+        super().__init__(lookback, horizon, ocean_mask)
+        alpha_val = float(np.clip(default_alpha, 0.0, 0.9999))
+        self.register_buffer("alpha", torch.tensor(alpha_val, dtype=torch.float32))
+        exps = torch.arange(1, horizon + 1, dtype=torch.float32)
+        self.register_buffer("decay_factors", torch.pow(self.alpha, exps))
+
+    def fit(self, train_ssta_norm: np.ndarray) -> dict:
+        """Estimate basin-wide lag-1 persistence factor `alpha` from training SSTA cube."""
+        arr = np.asarray(train_ssta_norm, dtype=np.float64)
+        mask_np = self.ocean_mask.detach().cpu().numpy()
+        x0 = arr[:-1][:, mask_np]
+        x1 = arr[1:][:, mask_np]
+        finite = np.isfinite(x0) & np.isfinite(x1)
+        denom = float(np.sum(x0[finite] ** 2))
+        alpha_val = float(np.sum(x0[finite] * x1[finite]) / denom) if denom > 1e-12 else 0.0
+        alpha_val = float(np.clip(alpha_val, 0.0, 0.9999))
+
+        self.alpha.fill_(alpha_val)
+        exps = torch.arange(1, self.horizon + 1, dtype=self.decay_factors.dtype, device=self.decay_factors.device)
+        self.decay_factors.copy_(torch.pow(torch.tensor(alpha_val, dtype=self.decay_factors.dtype, device=self.decay_factors.device), exps))
+
+        efolding = float(-1.0 / math.log(alpha_val)) if 0.0 < alpha_val < 1.0 else float("inf")
+        return {
+            "alpha": alpha_val,
+            "efolding_days": efolding,
+            "n_fitted_params": 1,
+        }
+
+    def forward(self, x_spatial: torch.Tensor) -> torch.Tensor:
+        last_ssta = x_spatial[:, -1:, 0, :, :]  # (B, 1, H, W)
+        decay = self.decay_factors.to(dtype=last_ssta.dtype).view(1, self.horizon, 1, 1)
+        mask_f = self.ocean_mask.to(dtype=last_ssta.dtype).view(1, 1, self.height, self.width)
+        return last_ssta * decay * mask_f
+
+
+class AR1Baseline(_BaseMHWModel):
+    """Per-grid-cell recursive AR(1) linear autoregression fitted on training SSTA."""
+
+    is_parametric = False
+
+    def __init__(
+        self,
+        lookback: int,
+        horizon: int,
+        ocean_mask: np.ndarray,
+        default_phi: float = 0.92,
+    ) -> None:
+        super().__init__(lookback, horizon, ocean_mask)
+        mask_f = self.ocean_mask.to(dtype=torch.float32)
+        self.register_buffer("phi_grid", mask_f * float(np.clip(default_phi, 0.0, 0.9999)))
+        self.register_buffer("intercept_grid", torch.zeros_like(mask_f))
+
+    def fit(self, train_ssta_norm: np.ndarray) -> dict:
+        """Fit per-cell `y_{t+1} = intercept + phi * y_t` via closed-form OLS."""
+        arr = np.asarray(train_ssta_norm, dtype=np.float64)
+        mask_np = self.ocean_mask.detach().cpu().numpy()
+        phi_np = np.zeros((self.height, self.width), dtype=np.float32)
+        intercept_np = np.zeros((self.height, self.width), dtype=np.float32)
+
+        for r in range(self.height):
+            for c in range(self.width):
+                if not mask_np[r, c]:
+                    continue
+                u = arr[:-1, r, c]
+                v = arr[1:, r, c]
+                finite = np.isfinite(u) & np.isfinite(v)
+                u_f = u[finite]
+                v_f = v[finite]
+                if u_f.size < 2:
+                    continue
+                u_mean = float(np.mean(u_f))
+                v_mean = float(np.mean(v_f))
+                denom = float(np.sum((u_f - u_mean) ** 2))
+                phi_val = float(np.sum((u_f - u_mean) * (v_f - v_mean)) / denom) if denom > 1e-12 else 0.0
+                phi_val = float(np.clip(phi_val, 0.0, 0.9999))
+                b_val = float(v_mean - phi_val * u_mean)
+                phi_np[r, c] = phi_val
+                intercept_np[r, c] = b_val
+
+        self.phi_grid.copy_(torch.from_numpy(phi_np).to(device=self.phi_grid.device, dtype=self.phi_grid.dtype))
+        self.intercept_grid.copy_(torch.from_numpy(intercept_np).to(device=self.intercept_grid.device, dtype=self.intercept_grid.dtype))
+
+        ocean_phis = phi_np[mask_np]
+        return {
+            "phi_min": float(np.min(ocean_phis)),
+            "phi_max": float(np.max(ocean_phis)),
+            "phi_mean": float(np.mean(ocean_phis)),
+            "n_fitted_params": int(2 * self.n_ocean),
+        }
+
+    def forward(self, x_spatial: torch.Tensor) -> torch.Tensor:
+        cur = x_spatial[:, -1, 0, :, :]  # (B, H, W)
+        phi = self.phi_grid.to(dtype=cur.dtype).unsqueeze(0)
+        intercept = self.intercept_grid.to(dtype=cur.dtype).unsqueeze(0)
+        mask_f = self.ocean_mask.to(dtype=cur.dtype).unsqueeze(0)
+        steps = []
+        for _ in range(self.horizon):
+            cur = (cur * phi + intercept) * mask_f
+            steps.append(cur)
+        return torch.stack(steps, dim=1)
+
+
 class DLinearForecaster(_BaseMHWModel):
     """Series-decomposition DLinear model with seasonal DOY conditioning."""
 
@@ -294,6 +408,10 @@ def build_model(
         return ClimatologyBaseline(lookback, horizon, ocean_mask)
     if key == "persistence":
         return PersistenceBaseline(lookback, horizon, ocean_mask)
+    if key == "damped_persistence":
+        return DampedPersistenceBaseline(lookback, horizon, ocean_mask)
+    if key == "ar1":
+        return AR1Baseline(lookback, horizon, ocean_mask)
     if key == "dlinear":
         return DLinearForecaster(lookback, horizon, ocean_mask)
     if key == "gru":

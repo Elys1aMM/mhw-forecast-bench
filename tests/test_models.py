@@ -14,7 +14,7 @@ from mhw_bench.train import masked_mse_loss
 
 @pytest.mark.parametrize(
     "model_name",
-    ["climatology", "persistence", "dlinear", "gru", "patchtst", "convlstm"],
+    ["climatology", "persistence", "damped_persistence", "ar1", "dlinear", "gru", "patchtst", "convlstm"],
 )
 def test_model_forward_shapes_and_land_mask(model_name: str):
     ocean_mask = np.ones((5, 5), dtype=bool)
@@ -44,6 +44,47 @@ def test_learned_models_backward_step():
         loss = masked_mse_loss(pred, y, mask_t)
         loss.backward()
         assert torch.isfinite(loss)
+
+
+def test_statistical_baselines_fit_and_decay():
+    rng = np.random.default_rng(7)
+    mask = np.array([[True, True], [True, False]])
+
+    # Synthetic AR(1) cube with alpha = 0.85
+    t_steps = 800
+    cube = np.zeros((t_steps, 2, 2), dtype=np.float32)
+    for t in range(1, t_steps):
+        cube[t] = 0.85 * cube[t - 1] + rng.normal(0.0, 0.2, size=(2, 2)).astype(np.float32)
+    cube[:, ~mask] = np.nan
+
+    dp = build_model("damped_persistence", lookback=10, horizon=5, ocean_mask=mask)
+    stats = dp.fit(cube)
+    assert abs(stats["alpha"] - 0.85) < 0.04
+
+    x = torch.zeros((1, 10, 3, 2, 2), dtype=torch.float32)
+    x[0, -1, 0, 0, 0] = 2.0
+    x[0, -1, 0, 1, 1] = 5.0  # land cell
+    out_dp = dp(x)
+    for k in range(5):
+        assert torch.isclose(out_dp[0, k, 0, 0], torch.tensor(2.0 * (stats["alpha"] ** (k + 1))), atol=1e-4)
+    assert torch.allclose(out_dp[:, :, 1, 1], torch.zeros(1, 5))
+
+    # Spatially heterogeneous AR(1): cell (0,0) phi=0.90, cell (0,1) phi=0.50
+    het = np.zeros((t_steps, 2, 2), dtype=np.float32)
+    for t in range(1, t_steps):
+        het[t, 0, 0] = 0.90 * het[t - 1, 0, 0] + float(rng.normal(0.0, 0.15))
+        het[t, 0, 1] = 0.50 * het[t - 1, 0, 1] + float(rng.normal(0.0, 0.15))
+        het[t, 1, 0] = 0.70 * het[t - 1, 1, 0] + float(rng.normal(0.0, 0.15))
+    het[:, ~mask] = np.nan
+
+    ar1 = build_model("ar1", lookback=10, horizon=5, ocean_mask=mask)
+    ar1_stats = ar1.fit(het)
+    assert ar1_stats["n_fitted_params"] == 6
+    assert abs(float(ar1.phi_grid[0, 0]) - 0.90) < 0.05
+    assert abs(float(ar1.phi_grid[0, 1]) - 0.50) < 0.05
+    out_ar1 = ar1(x)
+    assert out_ar1[0, 4, 0, 0] > out_ar1[0, 4, 0, 1]
+    assert torch.allclose(out_ar1[:, :, 1, 1], torch.zeros(1, 5))
 
 
 def test_chronological_splits_have_no_target_leakage():

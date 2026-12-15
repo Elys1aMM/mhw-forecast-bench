@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 from typing import Dict, List
 
@@ -31,11 +32,15 @@ from mhw_bench.train import predict_dataset, select_device, train_model
 CANONICAL_MODELS = [
     ("Climatology", "climatology"),
     ("Persistence", "persistence"),
+    ("DampedPersistence", "damped_persistence"),
+    ("AR(1)", "ar1"),
     ("DLinear", "dlinear"),
     ("GRU", "gru"),
     ("PatchTST", "patchtst"),
     ("ConvLSTM", "convlstm"),
 ]
+
+CLASSICAL_MODELS = {"Climatology", "Persistence", "DampedPersistence", "AR(1)"}
 
 
 def _evaluate_predictions(
@@ -179,6 +184,9 @@ def main() -> None:
     device = select_device()
     print(f"[benchmark] Using compute device: {device}")
 
+    train_mask_t = dates <= pd.Timestamp(splits_cfg["train_end"])
+    train_ssta_norm = grid_clim["ssta"][train_mask_t] / splits.ssta_std
+
     per_lead_metrics: Dict[str, List[Dict[str, float]]] = {}
     model_info: Dict[str, Dict[str, object]] = {}
     test_preds_by_model: Dict[str, np.ndarray] = {}
@@ -219,6 +227,20 @@ def main() -> None:
                 f"  -> best_epoch={train_out['best_epoch']}, best_val_loss={train_out['best_val_loss']:.4f}, "
                 f"time={train_out['train_time_sec']:.1f}s ({train_out['device']})"
             )
+        elif hasattr(model, "fit"):
+            t0 = time.perf_counter()
+            fit_stats = model.fit(train_ssta_norm)
+            elapsed = time.perf_counter() - t0
+            fitted_params = int(fit_stats["n_fitted_params"])
+            model_info[display_name] = {
+                "params": fitted_params,
+                "device": "cpu",
+                "best_epoch": 0,
+                "best_val_loss": None,
+                "train_time_sec": float(elapsed),
+                "fit_stats": fit_stats,
+            }
+            print(f"[benchmark] Fitted {display_name} ({fitted_params} params): {fit_stats} ({elapsed:.3f}s)")
         else:
             model_info[display_name] = {
                 "params": 0,
@@ -251,7 +273,7 @@ def main() -> None:
     summary_df.to_csv(results_dir / "benchmark_summary.csv", index=False)
 
     # Identify best learned model at 7-day lead by lowest RMSE
-    learned_names = [name for name, _ in CANONICAL_MODELS if name not in ("Climatology", "Persistence")]
+    learned_names = [name for name, _ in CANONICAL_MODELS if name not in CLASSICAL_MODELS]
     learned_sorted = sorted(
         learned_names,
         key=lambda m: per_lead_metrics[m][6]["rmse"],  # index 6 -> lead 7
