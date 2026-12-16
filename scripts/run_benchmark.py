@@ -16,9 +16,12 @@ from mhw_bench.data import _portable_path, load_oisst_cube
 from mhw_bench.dataset import build_split_datasets
 from mhw_bench.hobday import compute_climatology_and_threshold, detect_mhw_events
 from mhw_bench.metrics import (
+    block_bootstrap_metrics,
     compute_continuous_metrics,
+    compute_daily_verification_series,
     compute_exceedance_metrics,
     compute_hobday_event_metrics,
+    paired_block_bootstrap_diff,
 )
 from mhw_bench.models import build_model, count_parameters
 from mhw_bench.plotting import (
@@ -41,6 +44,32 @@ CANONICAL_MODELS = [
 ]
 
 CLASSICAL_MODELS = {"Climatology", "Persistence", "DampedPersistence", "AR(1)"}
+
+RATE_METRICS = (
+    "rmse",
+    "mae",
+    "acc",
+    "acc_pooled",
+    "exceedance_pod",
+    "exceedance_far",
+    "exceedance_csi",
+    "exceedance_f1",
+    "event_pod",
+    "event_far",
+    "event_csi",
+    "event_f1",
+)
+
+COUNT_METRICS = (
+    "exceedance_prevalence",
+    "exceedance_tp",
+    "exceedance_fp",
+    "exceedance_fn",
+    "event_prevalence",
+    "event_tp",
+    "event_fp",
+    "event_fn",
+)
 
 
 def _evaluate_predictions(
@@ -103,6 +132,13 @@ def main() -> None:
         type=Path,
         default=Path(__file__).resolve().parents[1] / "data" / "raw" / "oisst_scs_2002_2024.nc",
     )
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        nargs="+",
+        default=None,
+        help="Optional override for learned-model random seeds.",
+    )
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parents[1]
@@ -162,6 +198,14 @@ def main() -> None:
     splits_cfg = cfg["splits"]
     fc_cfg = cfg["forecast"]
     tr_cfg = cfg["training"]
+    boot_cfg = cfg.get("bootstrap", {"block_size": 30, "n_boot": 1000, "ci": 0.95, "seed": 2024})
+    seeds = [int(s) for s in (args.seeds if args.seeds else tr_cfg.get("seeds", [tr_cfg["seed"]]))]
+    min_dur = int(hob_cfg["min_duration"])
+    max_gap = int(hob_cfg["max_gap"])
+    boot_block = int(boot_cfg["block_size"])
+    boot_n = int(boot_cfg["n_boot"])
+    boot_ci = float(boot_cfg["ci"])
+    boot_seed = int(boot_cfg["seed"])
 
     splits = build_split_datasets(
         dates=dates,
@@ -188,80 +232,194 @@ def main() -> None:
     train_ssta_norm = grid_clim["ssta"][train_mask_t] / splits.ssta_std
 
     per_lead_metrics: Dict[str, List[Dict[str, float]]] = {}
+    per_seed_metrics: Dict[str, Dict[str, List[Dict[str, float]]]] = {}
     model_info: Dict[str, Dict[str, object]] = {}
     test_preds_by_model: Dict[str, np.ndarray] = {}
+    daily_mse_by_model: Dict[str, List[np.ndarray]] = {}
+    n_valid_daily_ref: np.ndarray | None = None
     y_raw_test = None
     y_thresh_test = None
+    horizon = int(fc_cfg["horizon"])
+    lookback = int(fc_cfg["lookback"])
 
     for display_name, key in CANONICAL_MODELS:
-        model = build_model(
-            key,
-            lookback=int(fc_cfg["lookback"]),
-            horizon=int(fc_cfg["horizon"]),
-            ocean_mask=ocean_mask,
-        )
-        n_params = count_parameters(model)
-        if getattr(model, "is_parametric", True):
-            print(f"[benchmark] Training {display_name} ({n_params:,} params)...")
-            train_out = train_model(
-                model=model,
-                train_ds=splits.train,
-                val_ds=splits.val,
-                batch_size=int(tr_cfg["batch_size"]),
-                max_epochs=int(tr_cfg["max_epochs"]),
-                patience=int(tr_cfg["patience"]),
-                lr=float(tr_cfg["lr"]),
-                weight_decay=float(tr_cfg["weight_decay"]),
-                seed=int(tr_cfg["seed"]),
-                device=device,
-            )
-            model = train_out["model"]
+        probe_model = build_model(key, lookback=lookback, horizon=horizon, ocean_mask=ocean_mask)
+        n_params = count_parameters(probe_model)
+        if getattr(probe_model, "is_parametric", True):
+            print(f"[benchmark] Training {display_name} ({n_params:,} params) across {len(seeds)} seeds: {seeds}...")
+            seed_rows_list: List[List[Dict[str, float]]] = []
+            seed_series_by_lead: List[List[Dict[str, np.ndarray]]] = [[] for _ in range(horizon)]
+            seed_train_outs: List[Dict[str, object]] = []
+            per_seed_metrics[display_name] = {}
+
+            for s_idx, seed in enumerate(seeds):
+                model = build_model(key, lookback=lookback, horizon=horizon, ocean_mask=ocean_mask)
+                train_out = train_model(
+                    model=model,
+                    train_ds=splits.train,
+                    val_ds=splits.val,
+                    batch_size=int(tr_cfg["batch_size"]),
+                    max_epochs=int(tr_cfg["max_epochs"]),
+                    patience=int(tr_cfg["patience"]),
+                    lr=float(tr_cfg["lr"]),
+                    weight_decay=float(tr_cfg["weight_decay"]),
+                    seed=seed,
+                    device=device,
+                )
+                model = train_out["model"]
+                preds, y_raw, y_thresh = predict_dataset(model, splits.test, splits.ssta_std)
+                y_raw_test = y_raw
+                y_thresh_test = y_thresh
+                if s_idx == 0:
+                    test_preds_by_model[display_name] = preds
+
+                rows = _evaluate_predictions(
+                    preds,
+                    y_raw,
+                    y_thresh,
+                    ocean_mask,
+                    min_duration=min_dur,
+                    max_gap=max_gap,
+                )
+                seed_rows_list.append(rows)
+                per_seed_metrics[display_name][str(seed)] = rows
+                seed_train_outs.append(train_out)
+                for lead_idx in range(horizon):
+                    ds_lead = compute_daily_verification_series(
+                        y_raw[:, lead_idx],
+                        preds[:, lead_idx],
+                        y_thresh[:, lead_idx],
+                        mask=ocean_mask,
+                        min_duration=min_dur,
+                        max_gap=max_gap,
+                    )
+                    seed_series_by_lead[lead_idx].append(ds_lead)
+                    if n_valid_daily_ref is None and lead_idx == 0:
+                        n_valid_daily_ref = ds_lead["n_valid_daily"]
+
+                print(
+                    f"  [seed={seed}] best_epoch={train_out['best_epoch']}, "
+                    f"val={train_out['best_val_loss']:.4f}, 7d_rmse={rows[6]['rmse']:.4f}, "
+                    f"time={train_out['train_time_sec']:.1f}s ({train_out['device']})"
+                )
+
+            agg_rows: List[Dict[str, float]] = []
+            model_daily_mse: List[np.ndarray] = []
+            for lead_idx in range(horizon):
+                lead = lead_idx + 1
+                agg: Dict[str, float] = {"lead": lead}
+                for m_name in RATE_METRICS:
+                    vals = np.array([sr[lead_idx][m_name] for sr in seed_rows_list], dtype=np.float64)
+                    agg[m_name] = float(np.mean(vals))
+                    agg[f"{m_name}_std"] = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+                for c_name in COUNT_METRICS:
+                    vals = np.array([sr[lead_idx][c_name] for sr in seed_rows_list], dtype=np.float64)
+                    agg[c_name] = float(np.mean(vals))
+
+                s_list = seed_series_by_lead[lead_idx]
+                mean_series = {
+                    "mse_daily": np.mean([x["mse_daily"] for x in s_list], axis=0),
+                    "mae_daily": np.mean([x["mae_daily"] for x in s_list], axis=0),
+                    "n_valid_daily": s_list[0]["n_valid_daily"],
+                    "acc_daily": np.mean([x["acc_daily"] for x in s_list], axis=0),
+                    "acc_valid": np.any([x["acc_valid"] for x in s_list], axis=0),
+                    "exc_tp": np.mean([x["exc_tp"] for x in s_list], axis=0),
+                    "exc_fp": np.mean([x["exc_fp"] for x in s_list], axis=0),
+                    "exc_fn": np.mean([x["exc_fn"] for x in s_list], axis=0),
+                    "ev_tp": np.mean([x["ev_tp"] for x in s_list], axis=0),
+                    "ev_fp": np.mean([x["ev_fp"] for x in s_list], axis=0),
+                    "ev_fn": np.mean([x["ev_fn"] for x in s_list], axis=0),
+                }
+                model_daily_mse.append(mean_series["mse_daily"])
+                cis = block_bootstrap_metrics(
+                    mean_series,
+                    block_size=boot_block,
+                    n_boot=boot_n,
+                    ci=boot_ci,
+                    seed=boot_seed + lead_idx,
+                )
+                for m_key, (lo, hi) in cis.items():
+                    agg[f"{m_key}_ci_low"] = lo
+                    agg[f"{m_key}_ci_high"] = hi
+                agg_rows.append(agg)
+
+            per_lead_metrics[display_name] = agg_rows
+            daily_mse_by_model[display_name] = model_daily_mse
+            train_times = [float(o["train_time_sec"]) for o in seed_train_outs]
             model_info[display_name] = {
                 "params": n_params,
-                "device": train_out["device"],
-                "best_epoch": train_out["best_epoch"],
-                "best_val_loss": train_out["best_val_loss"],
-                "train_time_sec": train_out["train_time_sec"],
+                "n_seeds": len(seeds),
+                "seeds": seeds,
+                "device": seed_train_outs[0]["device"],
+                "best_epochs": [int(o["best_epoch"]) for o in seed_train_outs],
+                "best_val_losses": [float(o["best_val_loss"]) for o in seed_train_outs],
+                "mean_train_time_sec": float(np.mean(train_times)),
+                "total_train_time_sec": float(np.sum(train_times)),
             }
-            print(
-                f"  -> best_epoch={train_out['best_epoch']}, best_val_loss={train_out['best_val_loss']:.4f}, "
-                f"time={train_out['train_time_sec']:.1f}s ({train_out['device']})"
+        else:
+            model = probe_model
+            fit_stats = None
+            elapsed = 0.0
+            fitted_params = 0
+            if hasattr(model, "fit"):
+                t0 = time.perf_counter()
+                fit_stats = model.fit(train_ssta_norm)
+                elapsed = time.perf_counter() - t0
+                fitted_params = int(fit_stats["n_fitted_params"])
+                print(f"[benchmark] Fitted {display_name} ({fitted_params} params): {fit_stats} ({elapsed:.3f}s)")
+
+            preds, y_raw, y_thresh = predict_dataset(model, splits.test, splits.ssta_std)
+            y_raw_test = y_raw
+            y_thresh_test = y_thresh
+            test_preds_by_model[display_name] = preds
+
+            rows = _evaluate_predictions(
+                preds,
+                y_raw,
+                y_thresh,
+                ocean_mask,
+                min_duration=min_dur,
+                max_gap=max_gap,
             )
-        elif hasattr(model, "fit"):
-            t0 = time.perf_counter()
-            fit_stats = model.fit(train_ssta_norm)
-            elapsed = time.perf_counter() - t0
-            fitted_params = int(fit_stats["n_fitted_params"])
-            model_info[display_name] = {
+            model_daily_mse = []
+            for lead_idx in range(horizon):
+                for m_name in RATE_METRICS:
+                    rows[lead_idx][f"{m_name}_std"] = 0.0
+                ds_lead = compute_daily_verification_series(
+                    y_raw[:, lead_idx],
+                    preds[:, lead_idx],
+                    y_thresh[:, lead_idx],
+                    mask=ocean_mask,
+                    min_duration=min_dur,
+                    max_gap=max_gap,
+                )
+                model_daily_mse.append(ds_lead["mse_daily"])
+                if n_valid_daily_ref is None and lead_idx == 0:
+                    n_valid_daily_ref = ds_lead["n_valid_daily"]
+                cis = block_bootstrap_metrics(
+                    ds_lead,
+                    block_size=boot_block,
+                    n_boot=boot_n,
+                    ci=boot_ci,
+                    seed=boot_seed + lead_idx,
+                )
+                for m_key, (lo, hi) in cis.items():
+                    rows[lead_idx][f"{m_key}_ci_low"] = lo
+                    rows[lead_idx][f"{m_key}_ci_high"] = hi
+
+            per_lead_metrics[display_name] = rows
+            daily_mse_by_model[display_name] = model_daily_mse
+            info_entry: Dict[str, object] = {
                 "params": fitted_params,
+                "n_seeds": 1,
                 "device": "cpu",
                 "best_epoch": 0,
                 "best_val_loss": None,
                 "train_time_sec": float(elapsed),
-                "fit_stats": fit_stats,
             }
-            print(f"[benchmark] Fitted {display_name} ({fitted_params} params): {fit_stats} ({elapsed:.3f}s)")
-        else:
-            model_info[display_name] = {
-                "params": 0,
-                "device": "cpu",
-                "best_epoch": 0,
-                "best_val_loss": None,
-                "train_time_sec": 0.0,
-            }
-
-        preds, y_raw, y_thresh = predict_dataset(model, splits.test, splits.ssta_std)
-        y_raw_test = y_raw
-        y_thresh_test = y_thresh
-        test_preds_by_model[display_name] = preds
-        per_lead_metrics[display_name] = _evaluate_predictions(
-            preds,
-            y_raw,
-            y_thresh,
-            ocean_mask,
-            min_duration=int(hob_cfg["min_duration"]),
-            max_gap=int(hob_cfg["max_gap"]),
-        )
+            if fit_stats is not None:
+                info_entry["fit_stats"] = fit_stats
+            model_info[display_name] = info_entry
 
     eval_leads = [int(x) for x in fc_cfg["eval_leads"]]
     summary_rows = []
@@ -292,9 +450,35 @@ def main() -> None:
         else events[-1].to_dict()
     )
 
+    # Paired 30-day block-bootstrap 95% CIs vs Persistence and AR(1)
+    paired_bootstrap: Dict[str, Dict[str, Dict[str, Dict[str, float]]]] = {}
+    for l_name in learned_names:
+        paired_bootstrap[l_name] = {}
+        for ref_name in ("Persistence", "AR(1)"):
+            lead_diffs: Dict[str, Dict[str, float]] = {}
+            for lead in eval_leads:
+                lead_idx = lead - 1
+                lead_diffs[f"{lead}d"] = paired_block_bootstrap_diff(
+                    daily_mse_by_model[l_name][lead_idx],
+                    daily_mse_by_model[ref_name][lead_idx],
+                    n_valid_daily=n_valid_daily_ref,
+                    block_size=boot_block,
+                    n_boot=boot_n,
+                    ci=boot_ci,
+                    seed=boot_seed + lead_idx,
+                )
+            paired_bootstrap[l_name][ref_name] = lead_diffs
+
     metrics_payload = {
         "region": cfg["region"],
         "data_meta": data_meta,
+        "seeds": seeds,
+        "bootstrap": {
+            "block_size_days": boot_block,
+            "n_boot": boot_n,
+            "ci": boot_ci,
+            "seed": boot_seed,
+        },
         "splits": {
             **splits_cfg,
             "train_samples": len(splits.train),
@@ -310,6 +494,8 @@ def main() -> None:
         "model_info": model_info,
         "best_learned_7d": best_learned,
         "per_lead_metrics": per_lead_metrics,
+        "per_seed_metrics": per_seed_metrics,
+        "paired_bootstrap": paired_bootstrap,
     }
     with open(results_dir / "benchmark_metrics.json", "w", encoding="utf-8") as f:
         json.dump(metrics_payload, f, indent=2)

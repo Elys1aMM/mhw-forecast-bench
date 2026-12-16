@@ -33,8 +33,15 @@ forecast:
 
 training:
   seed: 42
+  seeds: [42, 123, 456, 789, 2024]
   batch_size: 128
   max_epochs: 30
   patience: 6
   lr: 1.0e-3
   weight_decay: 1.0e-4
+
+bootstrap:
+  block_size: 30
+  n_boot: 1000
+  ci: 0.95
+  seed: 2024

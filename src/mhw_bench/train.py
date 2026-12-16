@@ -10,9 +10,11 @@ from typing import Dict, Tuple
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
 
 from mhw_bench.dataset import MHWForecastDataset
+
+
+_PRELOAD_MAX_BYTES = 512 * 1024 * 1024
 
 
 def set_seed(seed: int = 42) -> None:
@@ -47,17 +49,23 @@ def masked_mse_loss(pred: torch.Tensor, target: torch.Tensor, ocean_mask: torch.
 
 def _evaluate_val_loss(
     model: nn.Module,
-    loader: DataLoader,
+    x_va: torch.Tensor,
+    y_va: torch.Tensor,
     ocean_mask: torch.Tensor,
+    batch_size: int,
     device: torch.device,
 ) -> float:
     model.eval()
     total_loss = 0.0
     total_count = 0
+    n_val = x_va.shape[0]
     with torch.no_grad():
-        for batch in loader:
-            x = batch["x_spatial"].to(device)
-            y = batch["y_norm"].to(device)
+        for start in range(0, n_val, batch_size):
+            x = x_va[start : start + batch_size]
+            y = y_va[start : start + batch_size]
+            if x.device != device:
+                x = x.to(device)
+                y = y.to(device)
             pred = model(x)
             loss = masked_mse_loss(pred, y, ocean_mask)
             bs = x.shape[0]
@@ -81,15 +89,23 @@ def train_model(
     """Train a parametric model with AdamW, CosineAnnealingLR, and early stopping."""
     set_seed(seed)
     dev = device or select_device()
+    x_tr_cpu, y_tr_cpu = train_ds.materialize_xy()
+    x_va_cpu, y_va_cpu = val_ds.materialize_xy()
+    total_bytes = x_tr_cpu.nbytes + y_tr_cpu.nbytes + x_va_cpu.nbytes + y_va_cpu.nbytes
 
     def _run_training(target_dev: torch.device) -> Dict[str, object]:
         m = model.to(target_dev)
         ocean_mask = torch.as_tensor(train_ds.ocean_mask, dtype=torch.bool, device=target_dev)
 
+        preload = total_bytes <= _PRELOAD_MAX_BYTES and target_dev.type != "cpu"
+        x_tr = x_tr_cpu.to(target_dev) if preload else x_tr_cpu
+        y_tr = y_tr_cpu.to(target_dev) if preload else y_tr_cpu
+        x_va = x_va_cpu.to(target_dev) if preload else x_va_cpu
+        y_va = y_va_cpu.to(target_dev) if preload else y_va_cpu
+
         g = torch.Generator()
         g.manual_seed(seed)
-        train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, generator=g)
-        val_loader = DataLoader(val_ds, batch_size=batch_size, shuffle=False)
+        n_train = x_tr.shape[0]
 
         optimizer = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=weight_decay)
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max_epochs)
@@ -106,9 +122,16 @@ def train_model(
             m.train()
             running = 0.0
             count = 0
-            for batch in train_loader:
-                x = batch["x_spatial"].to(target_dev)
-                y = batch["y_norm"].to(target_dev)
+            perm = torch.randperm(n_train, generator=g)
+            if x_tr.device != perm.device:
+                perm = perm.to(x_tr.device)
+            for start in range(0, n_train, batch_size):
+                idx = perm[start : start + batch_size]
+                x = x_tr[idx]
+                y = y_tr[idx]
+                if x.device != target_dev:
+                    x = x.to(target_dev)
+                    y = y.to(target_dev)
                 optimizer.zero_grad(set_to_none=True)
                 pred = m(x)
                 loss = masked_mse_loss(pred, y, ocean_mask)
@@ -121,7 +144,7 @@ def train_model(
 
             scheduler.step()
             train_loss = running / max(1, count)
-            val_loss = _evaluate_val_loss(m, val_loader, ocean_mask, target_dev)
+            val_loss = _evaluate_val_loss(m, x_va, y_va, ocean_mask, batch_size, target_dev)
             train_losses.append(train_loss)
             val_losses.append(val_loss)
 
@@ -175,20 +198,15 @@ def predict_dataset(
     target_dev = dev.device if dev is not None else (device or torch.device("cpu"))
     model = model.to(target_dev)
 
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
+    x_all, y_raw, y_thresh = dataset.materialize_eval()
     preds_list = []
-    y_raw_list = []
-    y_thresh_list = []
+    n_samples = x_all.shape[0]
 
     with torch.no_grad():
-        for batch in loader:
-            x = batch["x_spatial"].to(target_dev)
+        for start in range(0, n_samples, batch_size):
+            x = x_all[start : start + batch_size].to(target_dev)
             pred_norm = model(x).cpu().numpy()
             preds_list.append(pred_norm * ssta_std)
-            y_raw_list.append(batch["y_raw"].numpy())
-            y_thresh_list.append(batch["y_thresh"].numpy())
 
-    preds = np.concatenate(preds_list, axis=0)
-    y_raw = np.concatenate(y_raw_list, axis=0)
-    y_thresh = np.concatenate(y_thresh_list, axis=0)
+    preds = np.concatenate(preds_list, axis=0) if preds_list else np.empty_like(y_raw)
     return preds, y_raw, y_thresh

@@ -75,14 +75,25 @@ def plot_lead_time_skill(
 
     for key, title, ax in panels:
         for model_name, rows in per_lead_metrics.items():
-            leads = [r["lead"] for r in rows]
-            vals = [r[key] for r in rows]
+            leads = np.array([r["lead"] for r in rows], dtype=np.float64)
+            vals = np.array([r[key] for r in rows], dtype=np.float64)
+            stds = np.array([r.get(f"{key}_std", 0.0) for r in rows], dtype=np.float64)
+            color = MODEL_COLORS.get(model_name, "#1B365D")
             style = MODEL_STYLES.get(model_name, {"linestyle": "-", "marker": "o", "linewidth": 2.0})
+            if np.max(stds) > 0.0:
+                ax.fill_between(
+                    leads,
+                    vals - stds,
+                    vals + stds,
+                    color=color,
+                    alpha=0.18,
+                    linewidth=0,
+                )
             ax.plot(
                 leads,
                 vals,
                 label=model_name,
-                color=MODEL_COLORS.get(model_name, "#1B365D"),
+                color=color,
                 markersize=4.8,
                 **style,
             )
@@ -98,17 +109,18 @@ def plot_lead_time_skill(
         handles,
         labels,
         loc="upper center",
-        bbox_to_anchor=(0.5, 0.995),
+        bbox_to_anchor=(0.5, 0.985),
         ncol=4,
         fontsize=9.5,
     )
     fig.suptitle(
-        "South China Sea Multi-Lead Forecasting Skill (NOAA OISST v2.1 Test: 2021–2024)",
-        fontsize=13,
+        "South China Sea Multi-Lead Forecasting Skill (NOAA OISST v2.1 Test: 2021–2024)\n"
+        "Neural curves show 5-seed mean with ±1 SD shaded bands",
+        fontsize=12.5,
         fontweight="bold",
-        y=1.04,
+        y=1.045,
     )
-    fig.tight_layout(rect=[0, 0, 1, 0.90])
+    fig.tight_layout(rect=[0, 0, 1, 0.89])
 
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)

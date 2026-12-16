@@ -90,6 +90,45 @@ class MHWForecastDataset(Dataset):
             out.append([self.dates[k].strftime("%Y-%m-%d") for k in range(t_int + 1, t_int + 1 + self.horizon)])
         return out
 
+    def _window_indices(self) -> Tuple[np.ndarray, np.ndarray]:
+        x_offsets = np.arange(self.lookback - 1, -1, -1, dtype=np.int64)
+        y_offsets = np.arange(1, self.horizon + 1, dtype=np.int64)
+        x_idx = self.anchor_indices[:, None] - x_offsets[None, :]
+        y_idx = self.anchor_indices[:, None] + y_offsets[None, :]
+        return x_idx, y_idx
+
+    def materialize_xy(self) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Materialize `(N, L, 3, H, W)` inputs and `(N, H_out, H, W)` normalized targets."""
+        if len(self.anchor_indices) == 0:
+            return (
+                torch.empty((0, self.lookback, 3, self.H, self.W), dtype=torch.float32),
+                torch.empty((0, self.horizon, self.H, self.W), dtype=torch.float32),
+            )
+        x_idx, y_idx = self._window_indices()
+        x_spatial = np.ascontiguousarray(
+            np.stack([self.ssta_norm[x_idx], self.sin_grid[x_idx], self.cos_grid[x_idx]], axis=2),
+            dtype=np.float32,
+        )
+        y_norm = np.ascontiguousarray(np.nan_to_num(self.ssta_norm[y_idx], nan=0.0), dtype=np.float32)
+        return torch.from_numpy(x_spatial), torch.from_numpy(y_norm)
+
+    def materialize_eval(self) -> Tuple[torch.Tensor, np.ndarray, np.ndarray]:
+        """Materialize `(x_spatial, y_raw, y_thresh)` for vectorized evaluation."""
+        if len(self.anchor_indices) == 0:
+            return (
+                torch.empty((0, self.lookback, 3, self.H, self.W), dtype=torch.float32),
+                np.empty((0, self.horizon, self.H, self.W), dtype=np.float32),
+                np.empty((0, self.horizon, self.H, self.W), dtype=np.float32),
+            )
+        x_idx, y_idx = self._window_indices()
+        x_spatial = np.ascontiguousarray(
+            np.stack([self.ssta_norm[x_idx], self.sin_grid[x_idx], self.cos_grid[x_idx]], axis=2),
+            dtype=np.float32,
+        )
+        y_raw = np.ascontiguousarray(np.nan_to_num(self.ssta_raw[y_idx], nan=0.0), dtype=np.float32)
+        y_thresh = np.ascontiguousarray(np.nan_to_num(self.thresh_anom[y_idx], nan=0.0), dtype=np.float32)
+        return torch.from_numpy(x_spatial), y_raw, y_thresh
+
 
 def build_split_datasets(
     dates: pd.DatetimeIndex,

@@ -118,3 +118,40 @@ def test_chronological_splits_have_no_target_leakage():
     assert min(val_targets) >= "2019-01-01"
     assert max(val_targets) <= "2019-12-31"
     assert min(test_targets) >= "2020-01-01"
+
+
+def test_dataset_materialize_matches_getitem():
+    dates = pd.date_range("2020-01-01", "2020-06-30", freq="D")
+    t = len(dates)
+    rng = np.random.default_rng(11)
+    ssta = rng.normal(0, 1, size=(t, 3, 3)).astype(np.float32)
+    ssta[:, 0, 2] = np.nan
+    thresh = rng.uniform(0.5, 1.5, size=(t, 3, 3)).astype(np.float32)
+    thresh[:, 0, 2] = np.nan
+    ocean_mask = np.ones((3, 3), dtype=bool)
+    ocean_mask[0, 2] = False
+
+    splits = build_split_datasets(
+        dates=dates,
+        ssta=ssta,
+        thresh_anom=thresh,
+        ocean_mask=ocean_mask,
+        train_end="2020-03-31",
+        val_start="2020-04-01",
+        val_end="2020-05-15",
+        test_start="2020-05-16",
+        test_end="2020-06-30",
+        lookback=10,
+        horizon=5,
+    )
+    ds = splits.test
+    x_mat, y_mat = ds.materialize_xy()
+    x_eval, y_raw_eval, y_thr_eval = ds.materialize_eval()
+    assert torch.equal(x_mat, x_eval)
+
+    for idx in range(len(ds)):
+        item = ds[idx]
+        assert torch.allclose(x_mat[idx], item["x_spatial"])
+        assert torch.allclose(y_mat[idx], item["y_norm"])
+        assert np.allclose(y_raw_eval[idx], item["y_raw"].numpy())
+        assert np.allclose(y_thr_eval[idx], item["y_thresh"].numpy())

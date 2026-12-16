@@ -7,9 +7,12 @@ import pandas as pd
 
 from mhw_bench.hobday import compute_hobday_event_mask, detect_mhw_events
 from mhw_bench.metrics import (
+    block_bootstrap_metrics,
     compute_continuous_metrics,
+    compute_daily_verification_series,
     compute_exceedance_metrics,
     compute_hobday_event_metrics,
+    paired_block_bootstrap_diff,
 )
 
 
@@ -126,3 +129,63 @@ def test_hobday_event_mask_matches_detect_mhw_events():
     _, expected_mask = detect_mhw_events(dates, sst, clim, thresh, min_duration=5, max_gap=2)
     actual_mask = compute_hobday_event_mask(sst > thresh, min_duration=5, max_gap=2)
     assert np.array_equal(actual_mask, expected_mask)
+
+
+def test_daily_verification_series_matches_aggregate_metrics():
+    rng = np.random.default_rng(123)
+    mask = np.ones((3, 3), dtype=bool)
+    mask[0, 2] = False
+    y_true = rng.normal(0.5, 0.8, size=(40, 3, 3))
+    y_pred = 0.7 * y_true + rng.normal(0.0, 0.3, size=(40, 3, 3))
+    thresh = np.full((40, 3, 3), 1.0)
+
+    ds = compute_daily_verification_series(y_true, y_pred, thresh, mask=mask, min_duration=5, max_gap=2)
+    cont = compute_continuous_metrics(y_true, y_pred, mask=mask, time_axis=0)
+    exc = compute_exceedance_metrics(y_true, y_pred, thresh, mask=mask)
+    ev = compute_hobday_event_metrics(y_true, y_pred, thresh, mask=mask, min_duration=5, max_gap=2)
+
+    w = ds["n_valid_daily"]
+    rmse_agg = float(np.sqrt(np.sum(ds["mse_daily"] * w) / np.sum(w)))
+    mae_agg = float(np.sum(ds["mae_daily"] * w) / np.sum(w))
+    acc_agg = float(np.mean(ds["acc_daily"][ds["acc_valid"]]))
+    exc_csi_agg = float(np.sum(ds["exc_tp"]) / np.sum(ds["exc_tp"] + ds["exc_fp"] + ds["exc_fn"]))
+    ev_den = float(np.sum(ds["ev_tp"] + ds["ev_fp"] + ds["ev_fn"]))
+    ev_csi_agg = float(np.sum(ds["ev_tp"]) / ev_den) if ev_den > 0 else 0.0
+
+    assert np.isclose(rmse_agg, cont["rmse"], atol=1e-6)
+    assert np.isclose(mae_agg, cont["mae"], atol=1e-6)
+    assert np.isclose(acc_agg, cont["acc"], atol=1e-6)
+    assert np.isclose(exc_csi_agg, exc["exceedance_csi"], atol=1e-6)
+    assert np.isclose(ev_csi_agg, ev["event_csi"], atol=1e-6)
+
+
+def test_block_bootstrap_metrics_ordering_determinism_and_empty():
+    rng = np.random.default_rng(7)
+    mask = np.ones((2, 2), dtype=bool)
+    y_true = rng.normal(0.8, 0.6, size=(60, 2, 2))
+    y_pred = 0.8 * y_true + rng.normal(0.0, 0.2, size=(60, 2, 2))
+    thresh = np.full((60, 2, 2), 0.7)
+
+    ds = compute_daily_verification_series(y_true, y_pred, thresh, mask=mask)
+    ci1 = block_bootstrap_metrics(ds, block_size=10, n_boot=200, seed=99)
+    ci2 = block_bootstrap_metrics(ds, block_size=10, n_boot=200, seed=99)
+    assert ci1 == ci2
+
+    cont = compute_continuous_metrics(y_true, y_pred, mask=mask, time_axis=0)
+    lo, hi = ci1["rmse"]
+    assert lo <= cont["rmse"] <= hi
+
+    empty_ds = compute_daily_verification_series(
+        y_true, y_pred, thresh, mask=np.zeros((2, 2), dtype=bool)
+    )
+    ci_empty = block_bootstrap_metrics(empty_ds, block_size=10, n_boot=50, seed=99)
+    assert np.isnan(ci_empty["rmse"][0]) and np.isnan(ci_empty["rmse"][1])
+
+
+def test_paired_block_bootstrap_diff_detects_improvement():
+    mse_a = np.full(90, 0.04)  # RMSE = 0.2
+    mse_b = np.full(90, 0.25)  # RMSE = 0.5
+    diff = paired_block_bootstrap_diff(mse_a, mse_b, block_size=15, n_boot=200, seed=42)
+    assert np.isclose(diff["delta_rmse"], -0.3)
+    assert diff["ci_high"] < 0.0
+    assert diff["significant_improvement"] is True

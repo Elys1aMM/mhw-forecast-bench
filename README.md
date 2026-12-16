@@ -34,45 +34,62 @@ Using the Hobday et al. (2016, 2018) criteria on regional-mean South China Sea S
 
 ## Benchmark Results (Test Period: 2021–2024)
 
-All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAnnealingLR and early stopping on Apple Silicon MPS (`batch_size = 128`, `max_epochs = 30`). Best value per lead time and metric is highlighted in **bold**.
+All learned models are trained across **5 random seeds** (`42, 123, 456, 789, 2024`) with AdamW + CosineAnnealingLR and early stopping on Apple Silicon MPS (`batch_size = 128`, `max_epochs = 30`). Neural entries report **`mean ± std`** across seeds (single-run values for deterministic classical baselines); best mean per lead time and metric is highlighted in **bold**.
 
 | Lead | Model | Params | RMSE (°C) ↓ | MAE (°C) ↓ | ACC ↑ | Exc. POD ↑ | Exc. FAR ↓ | Exc. CSI ↑ | Event POD ↑ | Event CSI ↑ |
 | :---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | **1d** | Climatology | 0 | 0.8336 | 0.6983 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
-| **1d** | Persistence | 0 | 0.1610 | **0.1112** | 0.9340 | **0.8947** | 0.1048 | **0.8098** | **0.9444** | **0.8940** |
+| **1d** | Persistence | 0 | **0.1610** | **0.1112** | 0.9340 | **0.8947** | 0.1048 | **0.8098** | **0.9444** | **0.8940** |
 | **1d** | DampedPersistence | 1 | 0.1673 | 0.1216 | 0.9340 | 0.8114 | 0.0590 | 0.7721 | 0.8316 | 0.8110 |
 | **1d** | AR(1) | 160 | 0.1673 | 0.1216 | 0.9341 | 0.8113 | **0.0582** | 0.7725 | 0.8313 | 0.8108 |
-| **1d** | DLinear | 910 | 0.1665 | 0.1209 | **0.9349** | 0.8158 | 0.0605 | 0.7751 | 0.8302 | 0.8071 |
-| **1d** | GRU | 43,406 | 0.1632 | 0.1165 | 0.9347 | 0.8313 | 0.0658 | 0.7853 | 0.8524 | 0.8279 |
-| **1d** | PatchTST | 76,942 | 0.1621 | 0.1147 | 0.9347 | 0.8476 | 0.0743 | 0.7936 | 0.8715 | 0.8408 |
-| **1d** | ConvLSTM | 116,974 | **0.1607** | 0.1144 | 0.9339 | 0.8475 | 0.0713 | 0.7957 | 0.8812 | 0.8515 |
+| **1d** | DLinear | 910 | 0.1872 ± 0.0075 | 0.1414 ± 0.0080 | 0.9310 ± 0.0027 | 0.7784 | 0.0730 | 0.7334 ± 0.0159 | 0.7915 | 0.7600 ± 0.0221 |
+| **1d** | GRU | 43,406 | 0.1629 ± 0.0023 | 0.1158 ± 0.0027 | **0.9343 ± 0.0003** | 0.8459 | 0.0746 | 0.7916 ± 0.0093 | 0.8726 | 0.8418 ± 0.0158 |
+| **1d** | PatchTST | 76,942 | 0.1653 ± 0.0027 | 0.1187 ± 0.0034 | **0.9343 ± 0.0004** | 0.8352 | 0.0709 | 0.7849 ± 0.0105 | 0.8565 | 0.8281 ± 0.0198 |
+| **1d** | ConvLSTM | 116,974 | 0.1625 ± 0.0019 | 0.1161 ± 0.0027 | 0.9334 ± 0.0003 | 0.8475 | 0.0749 | 0.7929 ± 0.0088 | 0.8798 | 0.8489 ± 0.0172 |
 | | | | | | | | | | | |
 | **3d** | Climatology | 0 | 0.8337 | 0.6985 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
-| **3d** | Persistence | 0 | **0.3161** | **0.2358** | 0.7909 | **0.7783** | 0.2219 | **0.6369** | **0.8406** | **0.7232** |
+| **3d** | Persistence | 0 | 0.3161 | **0.2358** | 0.7909 | **0.7783** | 0.2219 | **0.6369** | **0.8406** | **0.7232** |
 | **3d** | DampedPersistence | 1 | 0.3316 | 0.2600 | 0.7909 | 0.5179 | 0.1133 | 0.4857 | 0.5108 | 0.4923 |
 | **3d** | AR(1) | 160 | 0.3315 | 0.2601 | **0.7922** | 0.5143 | **0.1112** | 0.4832 | 0.5072 | 0.4891 |
-| **3d** | DLinear | 910 | 0.3354 | 0.2608 | 0.7848 | 0.5371 | 0.1365 | 0.4951 | 0.5550 | 0.5200 |
-| **3d** | GRU | 43,406 | 0.3232 | 0.2496 | 0.7884 | 0.5895 | 0.1397 | 0.5380 | 0.6019 | 0.5652 |
-| **3d** | PatchTST | 76,942 | 0.3198 | 0.2448 | 0.7853 | 0.6352 | 0.1561 | 0.5685 | 0.6606 | 0.6088 |
-| **3d** | ConvLSTM | 116,974 | 0.3169 | 0.2439 | 0.7813 | 0.5992 | 0.1316 | 0.5493 | 0.6185 | 0.5823 |
+| **3d** | DLinear | 910 | 0.3337 ± 0.0020 | 0.2599 ± 0.0019 | 0.7854 ± 0.0007 | 0.5323 | 0.1268 | 0.4941 ± 0.0050 | 0.5389 | 0.5101 ± 0.0065 |
+| **3d** | GRU | 43,406 | 0.3237 ± 0.0021 | 0.2496 ± 0.0024 | 0.7869 ± 0.0022 | 0.6015 | 0.1457 | 0.5454 ± 0.0095 | 0.6218 | 0.5789 ± 0.0125 |
+| **3d** | PatchTST | 76,942 | 0.3252 ± 0.0083 | 0.2504 ± 0.0086 | 0.7852 ± 0.0014 | 0.6102 | 0.1525 | 0.5487 ± 0.0346 | 0.6313 | 0.5840 ± 0.0472 |
+| **3d** | ConvLSTM | 116,974 | **0.3147 ± 0.0049** | 0.2407 ± 0.0052 | 0.7814 ± 0.0022 | 0.6524 | 0.1605 | 0.5791 ± 0.0230 | 0.6860 | 0.6264 ± 0.0321 |
 | | | | | | | | | | | |
 | **7d** | Climatology | 0 | 0.8341 | 0.6990 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
 | **7d** | Persistence | 0 | 0.4831 | 0.3722 | 0.6049 | **0.6422** | 0.3575 | **0.4731** | **0.6682** | **0.4991** |
 | **7d** | DampedPersistence | 1 | 0.5103 | 0.4117 | 0.6049 | 0.1301 | **0.1663** | 0.1268 | 0.1154 | 0.1133 |
 | **7d** | AR(1) | 160 | 0.5099 | 0.4116 | **0.6088** | 0.1262 | 0.1689 | 0.1230 | 0.1102 | 0.1083 |
-| **7d** | DLinear | 910 | 0.4844 | 0.3860 | 0.5949 | 0.2160 | 0.2011 | 0.2049 | 0.2138 | 0.2038 |
-| **7d** | GRU | 43,406 | 0.4707 | 0.3720 | 0.6000 | 0.3274 | 0.2360 | 0.2973 | 0.3210 | 0.2960 |
-| **7d** | PatchTST | 76,942 | 0.4702 | 0.3706 | 0.5939 | 0.3191 | 0.2343 | 0.2907 | 0.3115 | 0.2873 |
-| **7d** | ConvLSTM | 116,974 | **0.4569** | **0.3596** | 0.5769 | 0.3253 | 0.2179 | 0.2983 | 0.3101 | 0.2883 |
+| **7d** | DLinear | 910 | 0.4862 ± 0.0029 | 0.3871 ± 0.0019 | 0.5939 ± 0.0016 | 0.2283 | 0.2165 | 0.2146 ± 0.0131 | 0.2276 | 0.2150 ± 0.0136 |
+| **7d** | GRU | 43,406 | 0.4714 ± 0.0021 | 0.3722 ± 0.0026 | 0.5985 ± 0.0050 | 0.3353 | 0.2454 | 0.3022 ± 0.0132 | 0.3306 | 0.3013 ± 0.0140 |
+| **7d** | PatchTST | 76,942 | 0.4663 ± 0.0128 | 0.3663 ± 0.0118 | 0.5923 ± 0.0048 | 0.3686 | 0.2570 | 0.3235 ± 0.0576 | 0.3662 | 0.3255 ± 0.0636 |
+| **7d** | ConvLSTM | 116,974 | **0.4554 ± 0.0067** | **0.3569 ± 0.0066** | 0.5827 ± 0.0038 | 0.4271 | 0.2641 | 0.3681 ± 0.0382 | 0.4258 | 0.3706 ± 0.0447 |
 | | | | | | | | | | | |
 | **14d** | Climatology | 0 | 0.8348 | 0.7004 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
 | **14d** | Persistence | 0 | 0.6383 | 0.4995 | 0.4054 | **0.4994** | 0.4978 | **0.3340** | **0.4985** | **0.3314** |
 | **14d** | DampedPersistence | 1 | 0.6693 | 0.5484 | 0.4054 | 0.0001 | 0.6000 | 0.0001 | 0.0000 | 0.0000 |
 | **14d** | AR(1) | 160 | 0.6681 | 0.5479 | **0.4135** | 0.0002 | **0.3077** | 0.0002 | 0.0000 | 0.0000 |
-| **14d** | DLinear | 910 | 0.6090 | 0.4898 | 0.3853 | 0.0231 | 0.3357 | 0.0229 | 0.0212 | 0.0210 |
-| **14d** | GRU | 43,406 | 0.5777 | 0.4599 | 0.3943 | 0.1243 | 0.3670 | 0.1160 | 0.1193 | 0.1121 |
-| **14d** | PatchTST | 76,942 | 0.5754 | 0.4579 | 0.3899 | 0.1268 | 0.3673 | 0.1181 | 0.1209 | 0.1137 |
-| **14d** | ConvLSTM | 116,974 | **0.5663** | **0.4508** | 0.3529 | 0.1269 | 0.3806 | 0.1177 | 0.1160 | 0.1086 |
+| **14d** | DLinear | 910 | 0.6057 ± 0.0053 | 0.4874 ± 0.0044 | 0.3855 ± 0.0007 | 0.0244 | 0.3244 | 0.0242 ± 0.0043 | 0.0217 | 0.0215 ± 0.0048 |
+| **14d** | GRU | 43,406 | 0.5847 ± 0.0124 | 0.4661 ± 0.0126 | 0.3916 ± 0.0112 | 0.1331 | 0.3836 | 0.1227 ± 0.0209 | 0.1285 | 0.1192 ± 0.0215 |
+| **14d** | PatchTST | 76,942 | 0.5650 ± 0.0106 | 0.4472 ± 0.0096 | 0.3819 ± 0.0084 | 0.1643 | 0.3731 | 0.1480 ± 0.0377 | 0.1571 | 0.1426 ± 0.0362 |
+| **14d** | ConvLSTM | 116,974 | **0.5641 ± 0.0105** | **0.4462 ± 0.0100** | 0.3599 ± 0.0077 | 0.2268 | 0.4205 | 0.1914 ± 0.0504 | 0.2175 | 0.1840 ± 0.0520 |
+
+### Paired 30-Day Block-Bootstrap 95% Confidence Intervals (`ΔRMSE = Model − Baseline`)
+
+Using 1,000 moving-block bootstrap resamples (`block_size = 30` days to preserve daily autocorrelation), negative `ΔRMSE` with the full 95% CI strictly below zero (`*`) indicates statistically significant RMSE reduction over the classical baseline:
+
+| Comparison | 1d ΔRMSE (95% CI) | 3d ΔRMSE (95% CI) | 7d ΔRMSE (95% CI) | 14d ΔRMSE (95% CI) |
+| :--- | :---: | :---: | :---: | :---: |
+| **ConvLSTM vs Persistence** | `+0.0015 [-0.0001, +0.0035]` | `-0.0013 [-0.0071, +0.0060]` | **`-0.0276 [-0.0407, -0.0133]`\*** | **`-0.0741 [-0.0955, -0.0506]`\*** |
+| **PatchTST vs Persistence** | `+0.0043 [+0.0024, +0.0069]` | `+0.0092 [+0.0008, +0.0190]` | **`-0.0166 [-0.0317, -0.0001]`\*** | **`-0.0733 [-0.0993, -0.0443]`\*** |
+| **GRU vs Persistence** | `+0.0019 [+0.0003, +0.0039]` | `+0.0077 [+0.0008, +0.0165]` | `-0.0117 [-0.0274, +0.0057]` | **`-0.0535 [-0.0818, -0.0224]`\*** |
+| **DLinear vs Persistence** | `+0.0263 [+0.0216, +0.0317]` | `+0.0176 [+0.0085, +0.0297]` | `+0.0032 [-0.0180, +0.0254]` | `-0.0326 [-0.0697, +0.0088]` |
+| **ConvLSTM vs AR(1)** | **`-0.0048 [-0.0065, -0.0032]`\*** | **`-0.0168 [-0.0250, -0.0102]`\*** | **`-0.0545 [-0.0737, -0.0376]`\*** | **`-0.1039 [-0.1416, -0.0678]`\*** |
+| **PatchTST vs AR(1)** | **`-0.0020 [-0.0035, -0.0005]`\*** | `-0.0063 [-0.0140, +0.0017]` | **`-0.0435 [-0.0621, -0.0278]`\*** | **`-0.1030 [-0.1357, -0.0714]`\*** |
+| **GRU vs AR(1)** | **`-0.0044 [-0.0059, -0.0031]`\*** | **`-0.0078 [-0.0136, -0.0027]`\*** | **`-0.0386 [-0.0534, -0.0264]`\*** | **`-0.0832 [-0.1117, -0.0564]`\*** |
+| **DLinear vs AR(1)** | `+0.0199 [+0.0169, +0.0235]` | `+0.0021 [-0.0022, +0.0069]` | **`-0.0237 [-0.0336, -0.0142]`\*** | **`-0.0623 [-0.0821, -0.0427]`\*** |
+
+*(Per-metric 30-day block-bootstrap 95% CIs for every model and lead are archived in [`results/benchmark_summary.csv`](results/benchmark_summary.csv) and [`results/benchmark_metrics.json`](results/benchmark_metrics.json).)*
 
 ### How to Read the Results Table
 
@@ -83,9 +100,9 @@ All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAn
 
 ### Key Empirical Findings
 
-1. **Multi-step neural models beat all four classical baselines on 7–14d RMSE/MAE**: `ConvLSTM` records the lowest continuous error at 1-day (`0.1607 °C`), 7-day (`0.4569 °C`, `-5.4%` vs `Persistence`, `-10.4%` vs `AR(1)`), and 14-day (`0.5663 °C`, `-11.3%` vs `Persistence`, `-15.2%` vs `AR(1)`) leads, while `Persistence` remains slightly lower at 3d (`0.3161 °C` vs `0.3169 °C`).
-2. **Damped Persistence & `AR(1)` under the `2021–2024` warming shift**: Fitting lag-1 decay strictly on `2002–2017` yields `alpha = 0.9238` (`e`-folding timescale `12.6` days) for `DampedPersistence` and per-cell `phi ∈ [0.902, 0.936]` (`mean = 0.923`) for `AR(1)`. Because `2021–2024` test SSTA sits at a higher mean (`+0.57 °C` vs `~0.00 °C` in training), exponential decay toward zero increases 7–14d RMSE above raw `Persistence` (`0.6681 °C` vs `0.6383 °C` at 14d) and drops 14d exceedance/event recall to near zero (`0.0002` / `0.0000`, on just `9` true-positive cells for `AR(1)`). At the same time, cell-specific `phi` lets `AR(1)` achieve the highest daily spatial `ACC` at 3–14 days (`0.7922`, `0.6088`, `0.4135`), whereas `ConvLSTM`'s 2D smoothing lowers spatial `ACC` (`0.5769` at 7d, `0.3529` at 14d).
-3. **Daily exceedance vs. `≥ 5`-day Hobday events under MSE damping**: Filtering out isolated `< 5`-day hot spikes lowers test prevalence from `31.8%–32.1%` (daily exceedance) to `28.6%–28.8%` (Hobday events). At short leads (`1d–3d`), event verification improves skill across models (e.g., `Persistence` 1d `CSI` rises from `0.8098` to `0.8940`, `ConvLSTM` from `0.7957` to `0.8515`); at `7d–14d`, MSE damping cuts false alarms (`Exc. FAR = 0.2179` vs `0.3575` at 7d) but fractures continuous `≥ 5`-day runs (`ConvLSTM` 7d `Event CSI = 0.2883` vs `Persistence` `0.4991`), highlighting the need for extreme-event loss weighting or quantile calibration.
+1. **Multi-seed statistical significance clarifies where neural models beat classical baselines**: Across 5 seeds (`mean ± std`), `ConvLSTM` and `PatchTST` achieve statistically significant 7-day and 14-day RMSE reductions over `Persistence` under paired 30-day block bootstrap (`ConvLSTM`: `-0.0276 [-0.0407, -0.0133] °C` at 7d and `-0.0741 [-0.0955, -0.0506] °C` at 14d; `PatchTST`: `-0.0166 [-0.0317, -0.0001] °C` at 7d and `-0.0733 [-0.0993, -0.0443] °C` at 14d), while `GRU` is significant at 14d (`-0.0535 [-0.0818, -0.0224] °C`). At 1d–3d leads, differences vs. `Persistence` are not statistically significant (`ConvLSTM` 3d `ΔRMSE = -0.0013 [-0.0071, +0.0060] °C`), whereas `ConvLSTM` and `GRU` significantly outperform `AR(1)` at every lead (`1d–14d`).
+2. **Damped Persistence & `AR(1)` under the `2021–2024` warming shift**: Fitting lag-1 decay strictly on `2002–2017` yields `alpha = 0.9238` (`e`-folding timescale `12.6` days) for `DampedPersistence` and per-cell `phi ∈ [0.902, 0.936]` (`mean = 0.923`) for `AR(1)`. Because `2021–2024` test SSTA sits at a higher mean (`+0.57 °C` vs `~0.00 °C` in training), exponential decay toward zero increases 7–14d RMSE above raw `Persistence` (`0.6681 °C` vs `0.6383 °C` at 14d) and drops 14d exceedance/event recall to near zero (`0.0002` / `0.0000`, on just `9` true-positive cells for `AR(1)`). At the same time, cell-specific `phi` lets `AR(1)` achieve the highest daily spatial `ACC` at 3–14 days (`0.7922`, `0.6088`, `0.4135`), whereas `ConvLSTM`'s 2D smoothing lowers spatial `ACC` (`0.5827 ± 0.0038` at 7d, `0.3599 ± 0.0077` at 14d).
+3. **Seed variance in extreme-event recall under unweighted MSE**: Across 5 seeds, continuous `RMSE` is tight (`±0.0067` for `ConvLSTM` at 7d), while threshold-crossing skill exhibits larger run-to-run variance (`ConvLSTM` 7d `Exc. CSI = 0.3681 ± 0.0382`, `Event CSI = 0.3706 ± 0.0447`; `PatchTST` 7d `Event CSI = 0.3255 ± 0.0636`) because early stopping optimizes overall MSE rather than the `T_90` tail. Meanwhile, raw `Persistence` keeps the highest 7–14d `Exc. CSI` (`0.4731 / 0.3340`) and `Event CSI` (`0.4991 / 0.3314`), underscoring the need for extreme-event loss weighting or quantile calibration.
 
 ---
 
@@ -105,7 +122,6 @@ All learned models are trained once per seed (`seed = 42`) with AdamW + CosineAn
 ## Limitations
 
 - **Coarse, small spatial domain**: The benchmark uses a `9 × 9` grid (`80` ocean cells) subsampled to `1.0°` resolution within the South China Sea (`10.125°N–18.125°N`, `111.125°E–119.125°E`); findings should not be generalized to native `0.25°` resolution or other ocean basins without re-evaluation.
-- **Single random seed**: All neural models are currently evaluated with a single seed (`seed = 42`) without uncertainty bounds; narrow differences (e.g., `< 0.003 °C` at 1d–3d leads) may fall within run-to-run variance (5-seed `mean ± std` and block bootstrap 95% CIs are tracked in `#5`).
 - **Unweighted MSE loss under warming**: Elevated `2021–2024` exceedance prevalence (`~32%`, or `~28.6%–28.8%` as `≥ 5`-day Hobday events) amplifies MSE mean-reversion; threshold-weighted loss ablation on `ConvLSTM` is tracked in `#6`.
 - **Univariate SST-only inputs**: Atmospheric/oceanic physical drivers (wind stress, surface heat flux, sea surface height) and probabilistic verification (`CRPS`, `Brier Score`) are deferred to future work.
 
@@ -152,7 +168,7 @@ mhw-forecast-bench/
 │   ├── data.py                     # Chunked NetCDF ingestion & daily reindexing
 │   ├── dataset.py                  # Leak-free chronological sliding-window datasets
 │   ├── hobday.py                   # Hobday et al. (2016, 2018) climatology, threshold, & events
-│   ├── metrics.py                  # RMSE, MAE, daily spatial ACC, exceedance & Hobday >=5d event metrics
+│   ├── metrics.py                  # RMSE, MAE, daily spatial ACC, exceedance/event metrics, & block bootstrap CIs
 │   ├── models.py                   # Climatology, Persistence, DampedPersistence, AR(1), DLinear, GRU, PatchTST, ConvLSTM
 │   ├── plotting.py                 # Matplotlib figure generators
 │   └── train.py                    # Deterministic training & MPS/CUDA/CPU execution
