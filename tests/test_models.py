@@ -9,7 +9,7 @@ import torch
 
 from mhw_bench.dataset import build_split_datasets
 from mhw_bench.models import build_model
-from mhw_bench.train import masked_mse_loss
+from mhw_bench.train import masked_mse_loss, threshold_weighted_mse_loss, train_model
 
 
 @pytest.mark.parametrize(
@@ -155,3 +155,61 @@ def test_dataset_materialize_matches_getitem():
         assert torch.allclose(y_mat[idx], item["y_norm"])
         assert np.allclose(y_raw_eval[idx], item["y_raw"].numpy())
         assert np.allclose(y_thr_eval[idx], item["y_thresh"].numpy())
+
+
+def test_threshold_weighted_mse_loss_behavior():
+    mask = np.array([[True, True], [True, False]])
+    mask_t = torch.as_tensor(mask)
+    pred = torch.zeros((1, 1, 2, 2), dtype=torch.float32)
+    target = torch.tensor([[[[2.0, 0.5], [0.5, 9.0]]]], dtype=torch.float32)
+    thresh = torch.ones((1, 1, 2, 2), dtype=torch.float32)
+
+    base = threshold_weighted_mse_loss(pred, target, thresh, mask_t, extreme_weight=1.0)
+    assert torch.isclose(base, masked_mse_loss(pred, target, mask_t))
+
+    # Ocean errors squared: [4.0 (extreme, w=4), 0.25 (normal, w=1), 0.25 (normal, w=1)]
+    # Weighted avg = (4*4.0 + 1*0.25 + 1*0.25) / (4 + 1 + 1) = 16.5 / 6 = 2.75
+    weighted = threshold_weighted_mse_loss(pred, target, thresh, mask_t, extreme_weight=4.0)
+    assert torch.isclose(weighted, torch.tensor(2.75), atol=1e-5)
+
+    with pytest.raises(ValueError):
+        threshold_weighted_mse_loss(pred, target, thresh, mask_t, extreme_weight=0.5)
+
+
+def test_train_model_with_extreme_weight_smoke():
+    dates = pd.date_range("2020-01-01", "2020-06-30", freq="D")
+    t = len(dates)
+    rng = np.random.default_rng(21)
+    ssta = rng.normal(0.5, 0.8, size=(t, 3, 3)).astype(np.float32)
+    thresh = np.full((t, 3, 3), 0.7, dtype=np.float32)
+    ocean_mask = np.ones((3, 3), dtype=bool)
+    ocean_mask[0, 0] = False
+
+    splits = build_split_datasets(
+        dates=dates,
+        ssta=ssta,
+        thresh_anom=thresh,
+        ocean_mask=ocean_mask,
+        train_end="2020-03-31",
+        val_start="2020-04-01",
+        val_end="2020-05-15",
+        test_start="2020-05-16",
+        test_end="2020-06-30",
+        lookback=8,
+        horizon=4,
+    )
+    model = build_model("convlstm", lookback=8, horizon=4, ocean_mask=ocean_mask)
+    out = train_model(
+        model=model,
+        train_ds=splits.train,
+        val_ds=splits.val,
+        batch_size=8,
+        max_epochs=2,
+        patience=2,
+        seed=42,
+        device=torch.device("cpu"),
+        extreme_weight=4.0,
+        ssta_std=splits.ssta_std,
+    )
+    assert np.isfinite(out["best_val_loss"])
+    assert len(out["train_losses"]) == 2

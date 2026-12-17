@@ -286,3 +286,124 @@ def plot_spatial_error_map(
     fig.savefig(out, dpi=300, bbox_inches="tight")
     plt.close(fig)
     return out
+
+
+def plot_loss_ablation_tradeoff(
+    summary_by_weight: Dict[float, List[Dict[str, float]]],
+    persistence_rows: List[Dict[str, float]],
+    out_path: str | Path,
+) -> Path:
+    """Plot RMSE, Hobday Event CSI, and Recall/FAR trade-off across threshold weights."""
+    _configure_style()
+    weights = sorted(summary_by_weight.keys())
+    x_pos = np.arange(len(weights), dtype=np.float64)
+    x_labels = ["1×\n(MSE)" if w == 1.0 else f"{int(w)}×" if float(w).is_integer() else f"{w:g}×" for w in weights]
+
+    fig, axes = plt.subplots(1, 3, figsize=(13.6, 4.6), sharex=True)
+    lead_styles = {
+        7: {"color": "#C84B31", "marker": "o", "label": "ConvLSTM 7d"},
+        14: {"color": "#1B365D", "marker": "s", "label": "ConvLSTM 14d"},
+    }
+
+    for lead, st in lead_styles.items():
+        idx = lead - 1
+        rmse_m = [summary_by_weight[w][idx]["rmse"] for w in weights]
+        rmse_s = [summary_by_weight[w][idx].get("rmse_std", 0.0) for w in weights]
+        axes[0].errorbar(
+            x_pos,
+            rmse_m,
+            yerr=rmse_s,
+            color=st["color"],
+            marker=st["marker"],
+            linewidth=2.2,
+            markersize=5.5,
+            capsize=3.5,
+            label=st["label"],
+        )
+        axes[0].axhline(
+            persistence_rows[idx]["rmse"],
+            color=st["color"],
+            linestyle="--",
+            linewidth=1.3,
+            alpha=0.75,
+            label=f"Persistence {lead}d",
+        )
+
+        csi_m = [summary_by_weight[w][idx]["event_csi"] for w in weights]
+        csi_s = [summary_by_weight[w][idx].get("event_csi_std", 0.0) for w in weights]
+        axes[1].errorbar(
+            x_pos,
+            csi_m,
+            yerr=csi_s,
+            color=st["color"],
+            marker=st["marker"],
+            linewidth=2.2,
+            markersize=5.5,
+            capsize=3.5,
+            label=st["label"],
+        )
+        axes[1].axhline(
+            persistence_rows[idx]["event_csi"],
+            color=st["color"],
+            linestyle="--",
+            linewidth=1.3,
+            alpha=0.75,
+            label=f"Persistence {lead}d",
+        )
+
+        pod_m = [summary_by_weight[w][idx]["event_pod"] for w in weights]
+        far_m = [summary_by_weight[w][idx]["exceedance_far"] for w in weights]
+        axes[2].plot(
+            x_pos,
+            pod_m,
+            color=st["color"],
+            marker=st["marker"],
+            linestyle="-",
+            linewidth=2.2,
+            markersize=5.5,
+            label=f"Event POD ({lead}d)",
+        )
+        axes[2].plot(
+            x_pos,
+            far_m,
+            color=st["color"],
+            marker="^",
+            linestyle=":",
+            linewidth=2.0,
+            markersize=5.0,
+            label=f"Exc. FAR ({lead}d)",
+        )
+
+    axes[0].set_title("Continuous SSTA RMSE (°C) ↓", pad=8)
+    axes[0].set_ylabel("RMSE (°C)")
+    axes[0].set_ylim(0.435, 0.685)
+    axes[0].legend(loc="upper left", fontsize=8.2, ncol=2)
+
+    axes[1].set_title("Hobday Event CSI (≥5d MHW) ↑", pad=8)
+    axes[1].set_ylabel("Event CSI")
+    axes[1].set_ylim(0.0, 0.72)
+    axes[1].legend(loc="upper left", fontsize=8.2, ncol=2)
+
+    axes[2].set_title("Tail Recall vs. False Alarms", pad=8)
+    axes[2].set_ylabel("Rate (0–1)")
+    axes[2].set_ylim(0.0, 1.02)
+    axes[2].legend(loc="upper left", fontsize=8.2, ncol=2)
+
+    for ax in axes:
+        ax.set_xticks(x_pos)
+        ax.set_xticklabels(x_labels)
+        ax.set_xlabel("Extreme-Event Loss Weight ($SSTA > T_{90}$)")
+
+    fig.suptitle(
+        "ConvLSTM Extreme-Event Weighted MSE Ablation (5-Seed Mean ±1 SD, Test: 2021–2024)",
+        fontsize=12.8,
+        fontweight="bold",
+        y=1.02,
+    )
+    fig.tight_layout()
+
+    out = Path(out_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    return out

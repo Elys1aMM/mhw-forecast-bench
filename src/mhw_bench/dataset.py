@@ -129,6 +129,14 @@ class MHWForecastDataset(Dataset):
         y_thresh = np.ascontiguousarray(np.nan_to_num(self.thresh_anom[y_idx], nan=0.0), dtype=np.float32)
         return torch.from_numpy(x_spatial), y_raw, y_thresh
 
+    def materialize_y_thresh(self) -> torch.Tensor:
+        """Materialize `(N, H_out, H, W)` raw anomaly thresholds (`0.0` on land)."""
+        if len(self.anchor_indices) == 0:
+            return torch.empty((0, self.horizon, self.H, self.W), dtype=torch.float32)
+        _, y_idx = self._window_indices()
+        y_thresh = np.ascontiguousarray(np.nan_to_num(self.thresh_anom[y_idx], nan=0.0), dtype=np.float32)
+        return torch.from_numpy(y_thresh)
+
 
 def build_split_datasets(
     dates: pd.DatetimeIndex,

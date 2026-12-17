@@ -47,6 +47,30 @@ def masked_mse_loss(pred: torch.Tensor, target: torch.Tensor, ocean_mask: torch.
     return torch.mean(diff * diff)
 
 
+def threshold_weighted_mse_loss(
+    pred: torch.Tensor,
+    target: torch.Tensor,
+    thresh_norm: torch.Tensor,
+    ocean_mask: torch.Tensor,
+    extreme_weight: float = 1.0,
+) -> torch.Tensor:
+    """Weighted MSE over ocean cells emphasizing targets exceeding `thresh_norm`."""
+    if extreme_weight < 1.0:
+        raise ValueError(f"extreme_weight must be >= 1.0, got {extreme_weight}")
+    if extreme_weight == 1.0:
+        return masked_mse_loss(pred, target, ocean_mask)
+
+    mask = ocean_mask.view(1, 1, *ocean_mask.shape).expand_as(target)
+    diff_oc = (pred - target)[mask]
+    is_extreme = (target > thresh_norm)[mask]
+    weights = torch.where(
+        is_extreme,
+        torch.full_like(diff_oc, float(extreme_weight)),
+        torch.ones_like(diff_oc),
+    )
+    return torch.sum(weights * (diff_oc * diff_oc)) / torch.sum(weights)
+
+
 def _evaluate_val_loss(
     model: nn.Module,
     x_va: torch.Tensor,
@@ -54,6 +78,8 @@ def _evaluate_val_loss(
     ocean_mask: torch.Tensor,
     batch_size: int,
     device: torch.device,
+    y_thr_va: torch.Tensor | None = None,
+    extreme_weight: float = 1.0,
 ) -> float:
     model.eval()
     total_loss = 0.0
@@ -67,7 +93,13 @@ def _evaluate_val_loss(
                 x = x.to(device)
                 y = y.to(device)
             pred = model(x)
-            loss = masked_mse_loss(pred, y, ocean_mask)
+            if extreme_weight > 1.0 and y_thr_va is not None:
+                thr = y_thr_va[start : start + batch_size]
+                if thr.device != device:
+                    thr = thr.to(device)
+                loss = threshold_weighted_mse_loss(pred, y, thr, ocean_mask, extreme_weight=extreme_weight)
+            else:
+                loss = masked_mse_loss(pred, y, ocean_mask)
             bs = x.shape[0]
             total_loss += float(loss.item()) * bs
             total_count += bs
@@ -85,13 +117,25 @@ def train_model(
     weight_decay: float = 1e-4,
     seed: int = 42,
     device: torch.device | None = None,
+    extreme_weight: float = 1.0,
+    ssta_std: float = 1.0,
 ) -> Dict[str, object]:
     """Train a parametric model with AdamW, CosineAnnealingLR, and early stopping."""
+    if extreme_weight < 1.0:
+        raise ValueError(f"extreme_weight must be >= 1.0, got {extreme_weight}")
     set_seed(seed)
     dev = device or select_device()
     x_tr_cpu, y_tr_cpu = train_ds.materialize_xy()
     x_va_cpu, y_va_cpu = val_ds.materialize_xy()
     total_bytes = x_tr_cpu.nbytes + y_tr_cpu.nbytes + x_va_cpu.nbytes + y_va_cpu.nbytes
+
+    y_thr_tr_cpu: torch.Tensor | None = None
+    y_thr_va_cpu: torch.Tensor | None = None
+    if extreme_weight > 1.0:
+        scale = float(ssta_std) if ssta_std > 0 else 1.0
+        y_thr_tr_cpu = train_ds.materialize_y_thresh() / scale
+        y_thr_va_cpu = val_ds.materialize_y_thresh() / scale
+        total_bytes += y_thr_tr_cpu.nbytes + y_thr_va_cpu.nbytes
 
     def _run_training(target_dev: torch.device) -> Dict[str, object]:
         m = model.to(target_dev)
@@ -102,6 +146,8 @@ def train_model(
         y_tr = y_tr_cpu.to(target_dev) if preload else y_tr_cpu
         x_va = x_va_cpu.to(target_dev) if preload else x_va_cpu
         y_va = y_va_cpu.to(target_dev) if preload else y_va_cpu
+        y_thr_tr = y_thr_tr_cpu.to(target_dev) if (preload and y_thr_tr_cpu is not None) else y_thr_tr_cpu
+        y_thr_va = y_thr_va_cpu.to(target_dev) if (preload and y_thr_va_cpu is not None) else y_thr_va_cpu
 
         g = torch.Generator()
         g.manual_seed(seed)
@@ -134,7 +180,13 @@ def train_model(
                     y = y.to(target_dev)
                 optimizer.zero_grad(set_to_none=True)
                 pred = m(x)
-                loss = masked_mse_loss(pred, y, ocean_mask)
+                if extreme_weight > 1.0 and y_thr_tr is not None:
+                    thr = y_thr_tr[idx]
+                    if thr.device != target_dev:
+                        thr = thr.to(target_dev)
+                    loss = threshold_weighted_mse_loss(pred, y, thr, ocean_mask, extreme_weight=extreme_weight)
+                else:
+                    loss = masked_mse_loss(pred, y, ocean_mask)
                 loss.backward()
                 nn.utils.clip_grad_norm_(m.parameters(), max_norm=1.0)
                 optimizer.step()
@@ -144,7 +196,16 @@ def train_model(
 
             scheduler.step()
             train_loss = running / max(1, count)
-            val_loss = _evaluate_val_loss(m, x_va, y_va, ocean_mask, batch_size, target_dev)
+            val_loss = _evaluate_val_loss(
+                m,
+                x_va,
+                y_va,
+                ocean_mask,
+                batch_size,
+                target_dev,
+                y_thr_va=y_thr_va,
+                extreme_weight=extreme_weight,
+            )
             train_losses.append(train_loss)
             val_losses.append(val_loss)
 

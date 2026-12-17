@@ -119,10 +119,36 @@ Using 1,000 moving-block bootstrap resamples (`block_size = 30` days to preserve
 
 ---
 
+## Extreme-Event Loss Weighting Ablation (ConvLSTM)
+
+To test whether upweighting extreme heatwave targets (`SSTA > T_90`) recovers tail recall without sacrificing continuous accuracy, we train 5-seed `ConvLSTM` ensembles with threshold-weighted MSE assigning weight `w ∈ {1.0, 2.0, 4.0, 8.0}` to target cells exceeding the Hobday 90th-percentile threshold (`results/loss_ablation_summary.csv`):
+
+| Lead | Condition | RMSE (°C) ↓ | ACC ↑ | Exc. POD ↑ | Exc. FAR ↓ | Exc. CSI ↑ | Event POD ↑ | Event CSI ↑ |
+| :---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **7d** | Persistence (ref) | 0.4831 | **0.6049** | 0.6422 | 0.3575 | 0.4731 | 0.6682 | **0.4991** |
+| **7d** | ConvLSTM (`w=1`, MSE) | 0.4554 ± 0.0068 | 0.5849 ± 0.0058 | 0.4197 ± 0.0479 | **0.2603 ± 0.0176** | 0.3645 ± 0.0307 | 0.4171 ± 0.0527 | 0.3663 ± 0.0356 |
+| **7d** | ConvLSTM (`w=2`) | **0.4484 ± 0.0048** | 0.5819 ± 0.0126 | 0.5701 ± 0.0281 | 0.3281 ± 0.0189 | 0.4453 ± 0.0089 | 0.5885 ± 0.0310 | 0.4606 ± 0.0093 |
+| **7d** | ConvLSTM (`w=4`) | 0.4594 ± 0.0081 | 0.5808 ± 0.0139 | 0.6764 ± 0.0376 | 0.3813 ± 0.0210 | 0.4763 ± 0.0073 | 0.7046 ± 0.0416 | 0.4890 ± 0.0078 |
+| **7d** | ConvLSTM (`w=8`) | 0.4786 ± 0.0105 | 0.5688 ± 0.0108 | **0.7524 ± 0.0467** | 0.4282 ± 0.0200 | **0.4800 ± 0.0080** | **0.7827 ± 0.0513** | 0.4868 ± 0.0052 |
+| | | | | | | | | |
+| **14d** | Persistence (ref) | 0.6383 | **0.4054** | 0.4994 | 0.4978 | 0.3340 | 0.4985 | 0.3314 |
+| **14d** | ConvLSTM (`w=1`, MSE) | 0.5635 ± 0.0120 | 0.3647 ± 0.0111 | 0.2177 ± 0.0587 | **0.4190 ± 0.0168** | 0.1862 ± 0.0392 | 0.2077 ± 0.0597 | 0.1787 ± 0.0405 |
+| **14d** | ConvLSTM (`w=2`) | **0.5495 ± 0.0050** | 0.3643 ± 0.0227 | 0.3827 ± 0.0453 | 0.4533 ± 0.0250 | 0.2890 ± 0.0207 | 0.3780 ± 0.0478 | 0.2841 ± 0.0202 |
+| **14d** | ConvLSTM (`w=4`) | 0.5604 ± 0.0107 | 0.3640 ± 0.0265 | 0.5193 ± 0.0728 | 0.4843 ± 0.0224 | 0.3464 ± 0.0249 | 0.5229 ± 0.0759 | 0.3405 ± 0.0229 |
+| **14d** | ConvLSTM (`w=8`) | 0.5721 ± 0.0108 | 0.3529 ± 0.0157 | **0.6111 ± 0.0772** | 0.5132 ± 0.0140 | **0.3695 ± 0.0246** | **0.6175 ± 0.0853** | **0.3620 ± 0.0240** |
+
+![Extreme-event loss weighting trade-off](figures/loss_ablation_tradeoff.png)
+
+- **Moderate weighting (`w = 2`) improves both RMSE and event skill under warming**: Counteracting MSE mean-reversion under the `2021–2024` warming shift, `w = 2` reduces `ConvLSTM` RMSE relative to `w = 1` at 7d (`0.4554 → 0.4484 °C`) and significantly at 14d (`0.5635 → 0.5495 °C`, paired 30d block-bootstrap `ΔRMSE = -0.0141 [-0.0273, -0.0018] °C`), while boosting 7d `Event CSI` from `0.3663` to `0.4606` and cutting cross-seed CSI variance by ~4× (`±0.0356 → ±0.0093`).
+- **`w = 4` matches/surpasses Persistence on 14d event skill while preserving significant RMSE gains**: `ConvLSTM (w=4)` exceeds `Persistence` on 14d `Event CSI` (`0.3405` vs `0.3314`) and `Exc. CSI` (`0.3464` vs `0.3340`) with `ΔRMSE = -0.0236 [-0.0353, -0.0124] °C` (7d) and `-0.0779 [-0.0989, -0.0579] °C` (14d) vs `Persistence`.
+- **`w = 8` exposes the false-alarm / RMSE ceiling**: Further upweighting lifts 7d/14d `Event POD` (`0.7827 / 0.6175`), but increases `Exc. FAR` (`0.4282 / 0.5132`) and degrades 7d RMSE (`0.4786 °C`, no longer significantly below `Persistence`).
+
+---
+
 ## Limitations
 
 - **Coarse, small spatial domain**: The benchmark uses a `9 × 9` grid (`80` ocean cells) subsampled to `1.0°` resolution within the South China Sea (`10.125°N–18.125°N`, `111.125°E–119.125°E`); findings should not be generalized to native `0.25°` resolution or other ocean basins without re-evaluation.
-- **Unweighted MSE loss under warming**: Elevated `2021–2024` exceedance prevalence (`~32%`, or `~28.6%–28.8%` as `≥ 5`-day Hobday events) amplifies MSE mean-reversion; threshold-weighted loss ablation on `ConvLSTM` is tracked in `#6`.
+- **Deterministic point forecasts & scalar loss trade-off**: While threshold-weighted MSE (`w = 2, 4`) recovers tail recall, scalar upweighting still trades false alarms (`FAR`) against overall `RMSE` under distribution shift rather than calibrating full exceedance probabilities.
 - **Univariate SST-only inputs**: Atmospheric/oceanic physical drivers (wind stress, surface heat flux, sea surface height) and probabilistic verification (`CRPS`, `Brier Score`) are deferred to future work.
 
 ---
@@ -146,6 +172,9 @@ python scripts/fetch_oisst.py
 
 # 3. Run full 8-model benchmark and regenerate results + figures
 python scripts/run_benchmark.py
+
+# 4. Run ConvLSTM extreme-event weighted loss ablation (w = 1, 2, 4, 8)
+python scripts/run_loss_ablation.py
 ```
 
 ---
@@ -156,14 +185,17 @@ python scripts/run_benchmark.py
 mhw-forecast-bench/
 ├── .github/workflows/ci.yml        # Automated pytest CI (Python 3.11 & 3.12)
 ├── configs/scs_benchmark.yaml      # Region, Hobday parameters, splits, training hyperparameters
-├── figures/                        # Generated benchmark PNG visualizations
+├── figures/                        # Generated benchmark & loss-ablation PNG visualizations
 ├── results/
 │   ├── benchmark_metrics.json      # Full per-lead metrics (1..14d), model metadata, data stats
 │   ├── benchmark_summary.csv       # Summary table at leads 1, 3, 7, 14
+│   ├── loss_ablation.json          # 5-seed extreme-event loss ablation metrics & paired CIs
+│   ├── loss_ablation_summary.csv   # Loss ablation summary table (w=1,2,4,8 vs Persistence)
 │   └── scs_mhw_catalog_2002_2024.csv # Detected South China Sea MHW events (Hobday 2016/2018)
 ├── scripts/
 │   ├── fetch_oisst.py              # NOAA OISST v2.1 ERDDAP downloader & validator
-│   └── run_benchmark.py            # End-to-end training, evaluation, and plotting runner
+│   ├── run_benchmark.py            # End-to-end training, evaluation, and plotting runner
+│   └── run_loss_ablation.py        # ConvLSTM extreme-event threshold-weighted MSE ablation
 ├── src/mhw_bench/
 │   ├── data.py                     # Chunked NetCDF ingestion & daily reindexing
 │   ├── dataset.py                  # Leak-free chronological sliding-window datasets

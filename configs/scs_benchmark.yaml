@@ -45,3 +45,6 @@ bootstrap:
   n_boot: 1000
   ci: 0.95
   seed: 2024
+
+loss_ablation:
+  weights: [1.0, 2.0, 4.0, 8.0]

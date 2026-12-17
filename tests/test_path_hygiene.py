@@ -27,3 +27,13 @@ def test_benchmark_metrics_has_no_local_paths() -> None:
     nc_path = payload["data_meta"]["nc_path"]
     assert not nc_path.startswith("/")
     assert "/Users/" not in nc_path
+
+
+def test_loss_ablation_json_has_no_local_paths() -> None:
+    ablation_path = REPO_ROOT / "results" / "loss_ablation.json"
+    if not ablation_path.exists():
+        return
+    payload = json.loads(ablation_path.read_text(encoding="utf-8"))
+    nc_path = payload["data_meta"]["nc_path"]
+    assert not nc_path.startswith("/")
+    assert "/Users/" not in nc_path
